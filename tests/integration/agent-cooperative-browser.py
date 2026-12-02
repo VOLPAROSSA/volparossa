@@ -165,7 +165,8 @@ def mail_pins():
 
 def trial_fields():
     return {} if TRIAL is None else dict(trial_contract="discovered-360m",
-        scenario="agent-cooperative-browser-discovered", model_profile="smollm2-360m-v1",
+        scenario=MAIL_NAME if NAME == MAIL_NAME else "agent-cooperative-browser-discovered",
+        model_profile="smollm2-360m-v1",
         provider_selection="protected_provider_eligibility_discovery")
 
 
@@ -1707,6 +1708,7 @@ def main(args):
         args = args[2:]
     elif args[:2] == ["--client", "mail"]:
         NAME = MAIL_NAME
+        select_trial("discovered-360m")
         args = args[2:]
     if len(args) == 2 and args[0] in ("account-home-prepare", "account-home-cleanup"):
         account_home(Path(args[1]), cleanup=args[0] == "account-home-cleanup")

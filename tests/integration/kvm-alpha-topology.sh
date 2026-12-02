@@ -143,6 +143,7 @@ print_plan() {
         printf '%s\n' \
             'VOLPAROSSA cooperative Mail proof plan:' \
             '  stage pinned Thunderbird and the public AI add-on in the disposable guest;' \
+            '  discover two compatible 360M peers and refine incomplete public fragments within fixed bounds;' \
             '  prove explicit consent, real fragment and synthesis peers, and scoped live cancellation;' \
             '  join the native answer to signed peer receipts and verify owned-state cleanup.'
         return
@@ -861,7 +862,7 @@ while [ "$#" -gt 0 ]; do
                 agent-cooperative-code-proposal) scenario=agent-jobs; agent_cooperative_code=yes; agent_cooperative_code_proposal=yes; wifi_link=no; uplink_link=no ;;
                 agent-cooperative-browser) scenario=agent-jobs; agent_cooperative_browser=yes; wifi_link=no; uplink_link=no ;;
                 agent-cooperative-browser-discovered) scenario=agent-jobs; agent_cooperative_browser=yes; agent_cooperative_browser_discovered=yes; wifi_link=no; uplink_link=no ;;
-                agent-cooperative-mail) scenario=agent-jobs; agent_cooperative_browser=yes; agent_cooperative_mail=yes; wifi_link=no; uplink_link=no ;;
+                agent-cooperative-mail) scenario=agent-jobs; agent_cooperative_browser=yes; agent_cooperative_browser_discovered=yes; agent_cooperative_mail=yes; wifi_link=no; uplink_link=no ;;
                 signal-backup) scenario=content-custody; signal_backup=yes; wifi_link=no; uplink_link=no ;;
                 paired-mail-peers) scenario=content-mailbox; paired_mail_peers=yes; wifi_link=no; uplink_link=no ;;
                 paired-mail) scenario=content-mailbox; paired_mail=yes; wifi_link=no; uplink_link=no ;;

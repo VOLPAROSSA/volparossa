@@ -174,7 +174,7 @@ print_plan() {
     elif [ "$scenario" = agent-cooperative-mail ]; then
         printf '%s\n' \
             'Cooperative Mail: pinned Thunderbird with a loopback-only process and a same-owner Core socket;' \
-            '  explicit public consent, independent peer receipts, live cancellation and closed evidence.'
+            '  explicit public consent, two discovered 360M peers, bounded refinement and live cancellation.'
     elif [ "$scenario" = agent-cooperative-browser ]; then
         printf '%s\n' \
             'Cooperative-browser: real Gecko consent UI -> separate public IPC -> two actual 135M peers;' \

@@ -79,9 +79,13 @@ def fixture():
     return value
 
 
-def discovered_fixture():
+def discovered_fixture(client="browser"):
     check = runpy.run_path(str(HERE / "agent-cooperative-browser.py"))
-    check["select_trial"]("discovered-360m")
+    if client == "mail":
+        with mock.patch("builtins.print"):
+            check["main"](["--client", "mail", "export-names"])
+    else:
+        check["select_trial"]("discovered-360m")
     value = fixture()
     fields, profile = check["trial_fields"](), check["selected_model"]()
     for item in (value, value["input"], value["result"]):
@@ -486,10 +490,7 @@ benchmark_select_route() { printf 'connect\n'; }
 
 class CooperativeBrowserProof(unittest.TestCase):
     def test_mail_evidence_binds_native_answer_source_providers_and_cleanup(self):
-        check = runpy.run_path(str(HERE / "agent-cooperative-browser.py"))
-        with mock.patch("builtins.print"):
-            check["main"](["--client", "mail", "export-names"])
-        value = fixture()
+        check, value = discovered_fixture(client="mail")
         result = value["result"]
         pins = check["mail_pins"]()
         xpi = "a" * 64
@@ -515,6 +516,8 @@ class CooperativeBrowserProof(unittest.TestCase):
             lambda v: v["panel"]["first_result"].update(selected_provider_keys=["c" * 64, "d" * 64]),
             lambda v: v["provision"].update(revision="3" * 40),
             lambda v: v["observation"].update(observed_workers_ended=False),
+            lambda v: v.update(scenario="agent-cooperative-browser-discovered"),
+            lambda v: v["result"]["refinement"].update(exact_frontier_verified=False),
         ):
             bad = copy.deepcopy(value)
             mutation(bad)
@@ -781,9 +784,9 @@ class CooperativeBrowserProof(unittest.TestCase):
         broker_body = shell.split('agent_jobs_broker() {', 1)[1].split('\n}\n', 1)[0]
         broker = bounded_selector(broker_body, '    set --\n',
                                   '    if [ "${agent_policy_assessment:-no}" = yes ]; then')
-        for scenario in ("agent-cooperative-browser", "agent-cooperative-browser-discovered",
+        for scenario in ("agent-cooperative-browser", "agent-cooperative-browser-discovered", "agent-cooperative-mail",
                          "agent-cooperative-code", "agent-cooperative-code-proposal"):
-            discovered = scenario == "agent-cooperative-browser-discovered"
+            discovered = scenario in ("agent-cooperative-browser-discovered", "agent-cooperative-mail")
             proposal = scenario == "agent-cooperative-code-proposal"
             initial = ('jobs_root=/fixture/jobs\nagent_cooperative_browser_discovered="$1"\n'
                        'agent_cooperative_code_proposal="$2"\n')
