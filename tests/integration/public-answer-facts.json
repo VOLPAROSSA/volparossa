@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "seed_table",
+      "source": "The Velmora Seed Table opens on 17 April 2027 at the east entrance of Cinderleaf Hall. It operates every Saturday from 10:20 to 12:40 through 29 May. Any resident of Velmora may collect one envelope per visit without paying or registering. Each envelope contains six bean seeds and a printed growing guide. Volunteers distribute envelopes in arrival order. The table begins each Saturday with 43 envelopes, and reservations are unavailable. Organisers warn that supplies may run out before the advertised closing time. The hall's indoor exhibition has separate admission arrangements. Visitors collecting seeds remain outside, and collection gives them no admission to that exhibition.",
+      "question": "Summarise the seed collection arrangements. Include the opening date, weekly hours, eligibility, cost, allowance per visit and the limitation affecting availability.",
+      "fields": {
+        "opening": "ISO date",
+        "day": "weekday",
+        "hours": "HH:MM-HH:MM",
+        "all_residents": "boolean",
+        "fee": "integer",
+        "envelopes_per_visit": "integer",
+        "stock_may_run_out": "boolean"
+      },
+      "expected": {
+        "opening": "2027-04-17",
+        "day": "Saturday",
+        "hours": "10:20-12:40",
+        "all_residents": true,
+        "fee": 0,
+        "envelopes_per_visit": 1,
+        "stock_may_run_out": true
+      }
+    },
+    {
+      "id": "craft_cupboard",
+      "source": "The Lintara Craft Cupboard lends stencils to registered members. A member who submits a booking before 18:15 on Tuesday may collect one stencil on Wednesday between 14:10 and 16:30. A booking received at or after 18:15 cannot authorise Wednesday collection. Laminated stencils have an additional restriction: even with a timely booking, collection requires a volunteer to be present. Ordinary paper stencils do not require a volunteer. On this Wednesday, the cupboard will be accessible during the full collection window, but no volunteer will attend. All loans last four days. The rules grant collection permission; they do not guarantee that a particular design remains in stock.",
+      "question": "Registered member Oriven booked a paper stencil at 18:14 on Tuesday. Registered member Selnix booked a laminated stencil then. Under the rules can each collect on Wednesday, would a paper booking at 18:15 qualify, and is stock guaranteed?",
+      "fields": {
+        "oriven_allowed": "boolean",
+        "selnix_allowed": "boolean",
+        "paper_at_cutoff_allowed": "boolean",
+        "paper_stock_guaranteed": "boolean"
+      },
+      "expected": {
+        "oriven_allowed": true,
+        "selnix_allowed": false,
+        "paper_at_cutoff_allowed": false,
+        "paper_stock_guaranteed": false
+      }
+    },
+    {
+      "id": "reading_circle",
+      "source": "The Brindlequay Reading Circle prepares numbered visitor packs for its annual open afternoon. Its packing sheet records 27 blue packs and 19 amber packs. Every recorded pack contains one programme and one bookmark. Three additional bookmarks were placed loose on the welcome desk and are excluded from the pack counts. The sheet covers completed packs only; unused materials remain in a separate cupboard. Volunteers counted all completed packs before visitors arrived. The treasurer has not supplied purchase prices, an invoice, or a total spending figure. The packing sheet records quantities and contents, and makes no statement about whether any materials were donated.",
+      "question": "How many bookmarks were placed inside completed visitor packs? Does that count include the loose bookmarks? How much did the circle spend on those packed bookmarks, and are purchase prices available?",
+      "fields": {
+        "packed_bookmarks": "integer",
+        "includes_loose": "boolean",
+        "spending": "number or null if unknown",
+        "purchase_prices_available": "boolean"
+      },
+      "expected": {
+        "packed_bookmarks": 46,
+        "includes_loose": false,
+        "spending": null,
+        "purchase_prices_available": false
+      }
+    }
+  ]
+}

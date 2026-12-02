@@ -8,7 +8,16 @@ umask 077
 mode=preview
 approval=no
 revision=
+scenario=agent-reasoning
 plan() {
+    if [ "$scenario" = agent-public-answer-facts ]; then
+        printf '%s\n' \
+            'VOLPAROSSA standalone public answer fact evaluation:' \
+            '  build the exact CLI inside the disposable Debian 13 KVM guest;' \
+            '  provision the pinned CPU SmolLM2-360M model and run the fixed synthetic fact cases;' \
+            '  retain scores and hashes, and remove temporary worker reports and runtime files.'
+        return
+    fi
     printf '%s\n' \
         'VOLPAROSSA agent-reasoning plan:' \
         '  run only as vpci inside the disposable Debian 13 KVM guest, 4vCPU/8192MiB;' \
@@ -29,6 +38,11 @@ while [ "$#" -gt 0 ]; do
         --execute) mode=execute ;;
         --yes) approval=yes ;;
         --expected-commit) [ "$#" -ge 2 ] || exit 64; revision=$2; shift ;;
+        --scenario)
+            [ "$#" -ge 2 ] || exit 64
+            scenario=$2
+            case $scenario in agent-reasoning|agent-public-answer-facts) ;; *) exit 64 ;; esac
+            shift ;;
         *) exit 64 ;;
     esac
     shift
@@ -50,19 +64,25 @@ case $revision in ''|*[!0-9a-f]*) exit 64 ;; esac
 [ ! -e /home/vpci/alpha-output ] || exit 77
 mkdir -m 0700 /home/vpci/alpha-output
 output=/home/vpci/alpha-output
-fixture=tests/integration/agent-reasoning-smoke.py
+fixture=tests/integration/$scenario-smoke.py
 phase=guest-packages
 finalize() {
     result=$?
     trap - EXIT HUP INT TERM
     set +e
-    if [ ! -f "$output/agent-reasoning-smoke.json" ]; then
+    if [ ! -f "$output/$scenario-smoke.json" ]; then
         python3 -B "$fixture" failure "$output" "$revision" "$phase"
     fi
     printf '%s\n' "$result" >"$output/guest-exit-status"
-    find "$output" -type d -exec chmod 0700 {} +
-    find "$output" -type f -exec chmod 0600 {} +
-    tar -C "$output" -czf /home/vpci/alpha-output.tar.gz .
+    if [ "$scenario" = agent-public-answer-facts ]; then
+        printf '%s\n' "$phase" >"$output/current-phase"
+        tar -C "$output" -czf /home/vpci/alpha-output.tar.gz \
+            agent-public-answer-facts-smoke.json current-phase guest-exit-status
+    else
+        find "$output" -type d -exec chmod 0700 {} +
+        find "$output" -type f -exec chmod 0600 {} +
+        tar -C "$output" -czf /home/vpci/alpha-output.tar.gz .
+    fi
     exit "$result"
 }
 trap finalize EXIT
@@ -78,10 +98,16 @@ phase=cli-build
 printf '%s\n' "$phase" >"$output/current-phase"
 CARGO_TARGET_DIR=/home/vpci/target cargo build --locked -p volparossa --bin volparossa \
     >/home/vpci/cargo-build.log 2>&1 || {
-        tail -c 131072 /home/vpci/cargo-build.log >&2
+        [ "$scenario" = agent-public-answer-facts ] || tail -c 131072 /home/vpci/cargo-build.log >&2
         exit 1
     }
 phase=reasoning
-printf '%s\n' "$phase" >"$output/current-phase"
-python3 -B "$fixture" execute "$output" "$revision" \
-    >"$output/runner.stdout" 2>"$output/runner.stderr"
+if [ "$scenario" = agent-public-answer-facts ]; then
+    phase=public-answer-facts
+    printf '%s\n' "$phase" >"$output/current-phase"
+    python3 -B "$fixture" execute "$output" "$revision" >/dev/null 2>&1
+else
+    printf '%s\n' "$phase" >"$output/current-phase"
+    python3 -B "$fixture" execute "$output" "$revision" \
+        >"$output/runner.stdout" 2>"$output/runner.stderr"
+fi

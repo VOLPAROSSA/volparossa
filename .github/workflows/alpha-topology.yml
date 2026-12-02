@@ -66,6 +66,7 @@ on:
           - browser-native-capacity
           - browser-native-source
           - agent-reasoning
+          - agent-public-answer-facts
           - agent-artifact
           - agent-train-cycle
           - agent-train-loop
@@ -165,7 +166,7 @@ jobs:
           "cloud-private-upload", "content-repair", "content-replication", "content-mailbox", "paired-mail", "paired-mail-peers",
           "dns-cache", "agent-training", "agent-owner-priority", "agent-owner-cancel",
           "speech-recognition", "agent-private-task", "agent-private-code", "agent-private-conversation",
-          "agent-native-coding", "agent-private-browser", "browser-network", "agent-reasoning",
+          "agent-native-coding", "agent-private-browser", "browser-network", "agent-reasoning", "agent-public-answer-facts",
           "agent-artifact", "agent-train-cycle", "agent-train-loop", "agent-artifact-quarantine",
           "agent-jobs", "agent-jobs-loss", "agent-jobs-follow", "agent-jobs-peer-recovery",
           "agent-jobs-ready-queue", "agent-jobs-package-queue", "agent-public-task",
@@ -328,6 +329,7 @@ jobs:
           python3 -B tests/integration/test-native-coding-runtime.py
           sh -n tests/integration/agent-reasoning-smoke.sh
           python3 -B tests/integration/agent-reasoning-smoke.py self-test
+          python3 -B tests/integration/test-agent-public-answer-facts.py
           sh -n tests/integration/agent-policy-assessment-smoke.sh
           python3 -B tests/integration/agent-policy-assessment-smoke.py self-test
           python3 -B tests/integration/test-policy-round-failure-diagnostics.py
@@ -466,7 +468,7 @@ jobs:
           printf 'VOLPAROSSA_NATIVE_RUNTIME=%s\n' /opt/volparossa-native-coding-build/native-runtime.tar.gz >>"$GITHUB_ENV"
 
       - name: Build exact pinned mqvpn/xquic runtime
-        if: env.VOLPAROSSA_ALPHA_SCENARIO != 'wifi-mesh' && env.VOLPAROSSA_ALPHA_SCENARIO != 'transaction-abci' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-training' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-owner-priority' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-owner-cancel' && env.VOLPAROSSA_ALPHA_SCENARIO != 'speech-recognition' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-task' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-code' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-conversation' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-native-coding' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-browser' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-reasoning'
+        if: env.VOLPAROSSA_ALPHA_SCENARIO != 'wifi-mesh' && env.VOLPAROSSA_ALPHA_SCENARIO != 'transaction-abci' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-training' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-owner-priority' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-owner-cancel' && env.VOLPAROSSA_ALPHA_SCENARIO != 'speech-recognition' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-task' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-code' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-conversation' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-native-coding' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-browser' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-reasoning' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-public-answer-facts'
         run: |
           set -euo pipefail
           native_binary="$(pwd -P)/native/volparossa-mpquic/build/volparossa-mpquic"
@@ -600,7 +602,7 @@ jobs:
           if test "$VOLPAROSSA_ALPHA_SCENARIO" = agent-native-coding; then
             coding_args=(--native-runtime "$VOLPAROSSA_NATIVE_RUNTIME")
           fi
-          if test "$VOLPAROSSA_ALPHA_SCENARIO" != wifi-mesh && test "$VOLPAROSSA_ALPHA_SCENARIO" != transaction-abci && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-training && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-owner-priority && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-owner-cancel && test "$VOLPAROSSA_ALPHA_SCENARIO" != speech-recognition && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-private-task && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-private-code && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-private-conversation && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-native-coding && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-private-browser && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-reasoning; then
+          if test "$VOLPAROSSA_ALPHA_SCENARIO" != wifi-mesh && test "$VOLPAROSSA_ALPHA_SCENARIO" != transaction-abci && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-training && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-owner-priority && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-owner-cancel && test "$VOLPAROSSA_ALPHA_SCENARIO" != speech-recognition && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-private-task && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-private-code && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-private-conversation && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-native-coding && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-private-browser && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-reasoning && test "$VOLPAROSSA_ALPHA_SCENARIO" != agent-public-answer-facts; then
             native_args=(--mpquic "$VOLPAROSSA_ALPHA_MPQUIC")
           fi
           browser_args=()
@@ -717,6 +719,13 @@ jobs:
           if test "$VOLPAROSSA_ALPHA_SCENARIO" = agent-reasoning; then
             report="$VOLPAROSSA_ALPHA_OUTPUT/agent-reasoning-smoke.json"
             test ! -f "$report" || jq '{report_kind,success,execution_complete,model_answer_correctness_proven,phase,observed_blocker,scope,cleanup,host_state}' "$report" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if test "$VOLPAROSSA_ALPHA_SCENARIO" = agent-public-answer-facts; then
+            report="$VOLPAROSSA_ALPHA_OUTPUT/agent-public-answer-facts-smoke.json"
+            if test -f "$report" && python3 -B tests/integration/agent-public-answer-facts-smoke.py export "$report" "$GITHUB_SHA"; then
+              jq '{report_kind,source_revision,success,phase}' "$report" >> "$GITHUB_STEP_SUMMARY"
+            fi
             exit 0
           fi
           if test "$VOLPAROSSA_ALPHA_SCENARIO" = agent-owner-cancel; then
@@ -1869,6 +1878,19 @@ jobs:
           report="$VOLPAROSSA_ALPHA_OUTPUT/agent-reasoning-smoke.json"
           python3 -B tests/integration/agent-reasoning-smoke.py report "$report" "$GITHUB_SHA"
 
+      - name: Verify the isolated public answer fact report
+        id: public-answer-facts
+        if: always() && env.VOLPAROSSA_ALPHA_SCENARIO == 'agent-public-answer-facts' && env.VOLPAROSSA_ALPHA_OUTPUT != ''
+        env:
+          TOPOLOGY_EXIT_CODE: ${{ steps.topology.outputs.exit_code }}
+        run: |
+          set -euo pipefail
+          report="$VOLPAROSSA_ALPHA_OUTPUT/agent-public-answer-facts-smoke.json"
+          python3 -B tests/integration/agent-public-answer-facts-smoke.py export "$report" "$GITHUB_SHA"
+          printf 'verified=true\n' >>"$GITHUB_OUTPUT"
+          test "$TOPOLOGY_EXIT_CODE" = 0
+          python3 -B tests/integration/agent-public-answer-facts-smoke.py report "$report" "$GITHUB_SHA"
+
       - name: Require real ESR sidebar to private service and pinned model
         if: always() && env.VOLPAROSSA_ALPHA_SCENARIO == 'agent-private-browser'
         env:
@@ -2551,7 +2573,7 @@ jobs:
           retention-days: 7
 
       - name: Upload bounded topology diagnostics
-        if: always() && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-conversation' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-native-coding' && env.VOLPAROSSA_ALPHA_SCENARIO != 'transaction-abci' && env.VOLPAROSSA_ALPHA_SCENARIO != 'protected-quote'
+        if: always() && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-conversation' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-native-coding' && env.VOLPAROSSA_ALPHA_SCENARIO != 'transaction-abci' && env.VOLPAROSSA_ALPHA_SCENARIO != 'protected-quote' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-public-answer-facts'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: alpha-production-helper-topology-${{ github.run_id }}
@@ -2559,6 +2581,15 @@ jobs:
             ${{ env.VOLPAROSSA_ALPHA_OUTPUT }}
             !${{ env.VOLPAROSSA_ALPHA_OUTPUT }}/package/*.deb
           if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload the verified public answer fact report
+        if: always() && steps.public-answer-facts.outputs.verified == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alpha-production-helper-topology-${{ github.run_id }}
+          path: ${{ env.VOLPAROSSA_ALPHA_OUTPUT }}/agent-public-answer-facts-smoke.json
+          if-no-files-found: error
           retention-days: 7
 
       - name: Upload bounded private conversation fixture evidence
