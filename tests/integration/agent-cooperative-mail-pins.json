@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "repository": "https://github.com/VOLPAROSSA/volparossa-mail",
+  "revision": "fc7810506af7728b3ee18893c4a098d296cf4f65",
+  "runtime": {
+    "url": "https://archive.mozilla.org/pub/thunderbird/releases/157.0/linux-x86_64/en-US/thunderbird-157.0.tar.xz",
+    "bytes": 86576560,
+    "sha512": "23c3411d4ba404d884616014c1e1a22030928f3cf6922693fa8bbb86d2f8eec42c1f2f608e7b53a10e0f28f4309fb6f9f79ca376e4ae58805cd7a7f4f9b02b02"
+  },
+  "files": {
+    "LICENSE": {
+      "bytes": 35149,
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+    },
+    "extensions/volparossa-public-ai/background.js": {
+      "bytes": 163,
+      "sha256": "d2228c135cd0096b2c5b3fe892f3d34271f897c8a3e22d2f6c8173a3388075ee"
+    },
+    "extensions/volparossa-public-ai/index.html": {
+      "bytes": 525,
+      "sha256": "4662074249b3ef3b8a0af5ce1a6b0515a80839c5f4a8be8c74ae219d6ffe19b7"
+    },
+    "extensions/volparossa-public-ai/manifest.json": {
+      "bytes": 650,
+      "sha256": "d610cd90a643c5f5cd85bd041cc46de7bef1b5a180265c64d24fb5c0d62de45c"
+    },
+    "extensions/volparossa-public-ai/native-channel.mjs": {
+      "bytes": 727,
+      "sha256": "4683346ec26a2ee5a1c0828455929a2eca9e1d31e2edb52312e208a8810729fe"
+    },
+    "extensions/volparossa-public-ai/panel.mjs": {
+      "bytes": 570,
+      "sha256": "642a018a4e4f0aee10f07acd4a85b2ca2d97d4217c74a8fdc4a30ce796077db3"
+    },
+    "integration/GeckoComputeChannel.sys.mjs": {
+      "bytes": 4123,
+      "sha256": "a2ba1e219f14be7618229cc3164a4a9675e1ac36178e85adf1726f1496ed32f7"
+    },
+    "integration/VolparossaCooperativeCompute.sys.mjs": {
+      "bytes": 10452,
+      "sha256": "1c9646c471a6593b8279eb79f4f0ec5c0ffbd1247dc5b73011849b6dbdb29c53"
+    },
+    "integration/VolparossaCooperativePanel.sys.mjs": {
+      "bytes": 10917,
+      "sha256": "3cec085040e1bc9b61b26d311034be7c968f160187f14064170d71f3cf54b0ae"
+    },
+    "integration/mail-ai.css": {
+      "bytes": 1614,
+      "sha256": "6c1b38a98a53736e77e639ca581c1419c581764730b50bcaeadd0dd1ac8cd01b"
+    },
+    "scripts/peer_draft_install.py": {
+      "bytes": 6074,
+      "sha256": "3dac34278c48c2825ea9643ec6da4e1078ca3c8112370a5e3ae8b8d1be1b675e"
+    },
+    "scripts/public_compute_host.py": {
+      "bytes": 5726,
+      "sha256": "c4d5eab1bd186a870cfd46ff13395174d119ec20a561dd498f1b55fcd4ebe5c2"
+    },
+    "scripts/public_compute_install.py": {
+      "bytes": 2740,
+      "sha256": "f8d33fe7d768362a5e552271e7e493d33c7127adec40c81ce3f181b9bca6a3a1"
+    },
+    "scripts/smoke_stalwart.py": {
+      "bytes": 23276,
+      "sha256": "8ffdf9c13e6b3d9bc1e91dcbbb10ab437679dd897a8a3281fb727deeba988cca"
+    },
+    "scripts/smoke_thunderbird_stalwart.py": {
+      "bytes": 21939,
+      "sha256": "91aaf1b548d8eed52821235348f8d0bb3b680f7d421abf4465a5cd1312748efa"
+    },
+    "scripts/thunderbird_import_ui.py": {
+      "bytes": 10618,
+      "sha256": "e35b1a0b8cbcdf0c49221f2e141d00b656e2da72cd761b237cbed2adafa203e6"
+    },
+    "tests/public_ai_peer_trial.py": {
+      "bytes": 6011,
+      "sha256": "c4e1afa3d744d094045baead7ae6676c33d419a0e7206b397673aa52162b88ec"
+    },
+    "tests/public_ai_thunderbird.py": {
+      "bytes": 14080,
+      "sha256": "ef8cc1c5b9c3d1f804c70bdeb0c5bf54a553a1f409b139dd5832ec294bd0a4f5"
+    },
+    "tests/test_public_compute_host.py": {
+      "bytes": 4632,
+      "sha256": "6f20e6e528a63424042782565f2776546414251bd8c2833cc53c21df79209d41"
+    },
+    "third_party/thunderbird-extension-smoke.json": {
+      "bytes": 3829,
+      "sha256": "9a9bdd9288ce568717fc333905f63c6178720e5d4e639227f76ddfda7c604a5b"
+    }
+  }
+}

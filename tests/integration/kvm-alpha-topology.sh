@@ -37,6 +37,7 @@ agent_public_task=no
 agent_public_document=no
 agent_cooperative_browser=no
 agent_cooperative_browser_discovered=no
+agent_cooperative_mail=no
 agent_cooperative_code=no
 agent_cooperative_code_proposal=no
 agent_public_collection=no
@@ -136,6 +137,14 @@ print_plan() {
             '  join the native tool result to observed workers and the unique retained source manifest;' \
             '  export closed structural receipts; stop owned units and remove runtime, models and task state;' \
             '  no private peer confidentiality, real model planning, live cancellation or coding-quality claim.'
+        return
+    fi
+    if [ "$agent_cooperative_mail" = yes ]; then
+        printf '%s\n' \
+            'VOLPAROSSA cooperative Mail proof plan:' \
+            '  stage pinned Thunderbird and the public AI add-on in the disposable guest;' \
+            '  prove explicit consent, real fragment and synthesis peers, and scoped live cancellation;' \
+            '  join the native answer to signed peer receipts and verify owned-state cleanup.'
         return
     fi
     if [ "$agent_cooperative_browser" = yes ]; then
@@ -829,6 +838,7 @@ while [ "$#" -gt 0 ]; do
             agent_public_document=no
             agent_cooperative_browser=no
             agent_cooperative_browser_discovered=no
+            agent_cooperative_mail=no
             agent_cooperative_code=no
             agent_cooperative_code_proposal=no
             agent_public_collection=no
@@ -851,6 +861,7 @@ while [ "$#" -gt 0 ]; do
                 agent-cooperative-code-proposal) scenario=agent-jobs; agent_cooperative_code=yes; agent_cooperative_code_proposal=yes; wifi_link=no; uplink_link=no ;;
                 agent-cooperative-browser) scenario=agent-jobs; agent_cooperative_browser=yes; wifi_link=no; uplink_link=no ;;
                 agent-cooperative-browser-discovered) scenario=agent-jobs; agent_cooperative_browser=yes; agent_cooperative_browser_discovered=yes; wifi_link=no; uplink_link=no ;;
+                agent-cooperative-mail) scenario=agent-jobs; agent_cooperative_browser=yes; agent_cooperative_mail=yes; wifi_link=no; uplink_link=no ;;
                 signal-backup) scenario=content-custody; signal_backup=yes; wifi_link=no; uplink_link=no ;;
                 paired-mail-peers) scenario=content-mailbox; paired_mail_peers=yes; wifi_link=no; uplink_link=no ;;
                 paired-mail) scenario=content-mailbox; paired_mail=yes; wifi_link=no; uplink_link=no ;;
@@ -1326,6 +1337,10 @@ if [ "$agent_cooperative_browser" = yes ]; then
         [ -f "$source_directory/tests/integration/$cooperative_fixture" ] \
             && [ ! -L "$source_directory/tests/integration/$cooperative_fixture" ] || exit 69
     done
+fi
+if [ "$agent_cooperative_mail" = yes ]; then
+    cooperative_pin=$source_directory/tests/integration/agent-cooperative-mail-pins.json
+    [ -f "$cooperative_pin" ] && [ ! -L "$cooperative_pin" ] || exit 69
 fi
 if [ "$agent_cooperative_code" = yes ]; then
     for code_fixture in agent-cooperative-code.py agent-cooperative-code.sh agent-cooperative-browser.py \

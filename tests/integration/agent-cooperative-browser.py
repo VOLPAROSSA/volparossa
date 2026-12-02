@@ -21,6 +21,7 @@ read, write, require = JOBS["read"], JOBS["write"], JOBS["require"]
 PINS = HERE / "agent-cooperative-browser-pins.json"
 QUESTION = DOCUMENT["QUESTION"]
 NAME = "agent-cooperative-browser"
+MAIL_NAME = "agent-cooperative-mail"
 TRIAL = None  # Omitted selector preserves the original fixed-135M proof contract.
 FILES = (
     "scripts/smoke_cooperative_compute.py", "scripts/smoke_compute_model.py", "scripts/smoke_privacy.py",
@@ -141,6 +142,25 @@ def select_trial(value):
     global TRIAL
     require(value == "discovered-360m" and TRIAL is None, "unknown or repeated cooperative trial")
     TRIAL = value
+
+
+def mail_pins():
+    value = read(HERE / "agent-cooperative-mail-pins.json")
+    require(value["version"] == 1 and value["repository"] == "https://github.com/VOLPAROSSA/volparossa-mail"
+            and re.fullmatch(r"[0-9a-f]{40}", value["revision"]), "exact reviewed mail source pin required")
+    for name, record in value["files"].items():
+        require(re.fullmatch(r"(?:[a-z0-9_-]+/)*[A-Za-z0-9_.-]+", name)
+                and all(part not in (".", "..") for part in name.split("/"))
+                and set(record) == {"bytes", "sha256"} and type(record["bytes"]) is int
+                and 0 < record["bytes"] <= 131072 and re.fullmatch(r"[0-9a-f]{64}", record["sha256"]),
+                "mail source manifest malformed")
+    runtime = value["runtime"]
+    require(set(runtime) == {"url", "bytes", "sha512"}
+            and re.fullmatch(r"https://archive\.mozilla\.org/pub/thunderbird/releases/[0-9.]+/"
+                             r"linux-x86_64/en-US/thunderbird-[0-9.]+\.tar\.xz", runtime["url"])
+            and type(runtime["bytes"]) is int and 0 < runtime["bytes"] <= 150 * 1048576
+            and re.fullmatch(r"[0-9a-f]{128}", runtime["sha512"]), "Thunderbird runtime manifest malformed")
+    return value
 
 
 def trial_fields():
@@ -406,22 +426,33 @@ def fetch(url, path, record):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with urllib.request.urlopen(url, timeout=60) as response, path.open("xb") as output:
         require(response.geturl() == url, "unexpected pinned source redirect")
-        total, hashed = 0, hashlib.sha256()
+        algorithm = "sha512" if "sha512" in record else "sha256"
+        total, hashed = 0, hashlib.new(algorithm)
         while data := response.read(min(65536, record["bytes"] + 1 - total)):
             total += len(data)
             require(total <= record["bytes"], "pinned download exceeds expected size")
             hashed.update(data); output.write(data)
-    require(total == record["bytes"] and hashed.hexdigest() == record["sha256"], "download provenance differs")
+    require(total == record["bytes"] and hashed.hexdigest() == record[algorithm], "download provenance differs")
 
 
-def provision(work):
-    require(os.getuid() != 0 and work.parent == Path("/opt") and work.name.startswith("va.")
-            and JOBS["TRAIN"]["socket"].gethostname() == "volparossa-alpha"
-            and subprocess.check_output(["systemd-detect-virt"], text=True).strip() == "kvm",
-            "browser provisioning is disposable-guest-only")
-    root, _ = paths(work)
-    require(not root.exists() and not root.is_symlink(), "browser fixture must be new")
-    root.mkdir(mode=0o700)
+def provision_mail(root):
+    selected = mail_pins()
+    for name, record in selected["files"].items():
+        fetch(f"https://raw.githubusercontent.com/VOLPAROSSA/volparossa-mail/{selected['revision']}/{name}",
+              root / name, record)
+    declared = read(root / "third_party/thunderbird-extension-smoke.json")["runtime_inputs"]
+    require(all(selected["runtime"][field] == declared["distribution_" + field]
+                for field in ("url", "bytes", "sha512")), "Mail and Core Thunderbird pins differ")
+    fetch(selected["runtime"]["url"], root / "thunderbird.tar.xz", selected["runtime"])
+    (root / "scripts/public_compute_host.py").chmod(0o500)
+    (root / "build/cooperative-proof").mkdir(mode=0o700, parents=True)
+    xpi = root / "build/volparossa-public-ai.xpi"
+    subprocess.run([sys.executable, "-B", str(root / "scripts/public_compute_install.py"), "package", str(xpi)],
+                   check=True, timeout=30, stdout=subprocess.DEVNULL)
+    return dict(selected, xpi_sha256=digest(xpi))
+
+
+def provision_browser(root):
     selected = pins()
     for name, record in selected["files"].items():
         fetch(f"https://raw.githubusercontent.com/VOLPAROSSA/volparossa-browser/{selected['revision']}/{name}",
@@ -437,6 +468,18 @@ def provision(work):
         check=True, timeout=90, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     require(all(digest(root / "build/firefox-esr" / name) == expected
                 for name, expected in selected["runtime"]["files"].items()), "staged ESR runtime changed")
+    return selected
+
+
+def provision(work):
+    require(os.getuid() != 0 and work.parent == Path("/opt") and work.name.startswith("va.")
+            and JOBS["TRAIN"]["socket"].gethostname() == "volparossa-alpha"
+            and subprocess.check_output(["systemd-detect-virt"], text=True).strip() == "kvm",
+            "cooperative provisioning is disposable-guest-only")
+    root, _ = paths(work)
+    require(not root.exists() and not root.is_symlink(), "cooperative fixture must be new")
+    root.mkdir(mode=0o700)
+    selected = provision_mail(root) if NAME == MAIL_NAME else provision_browser(root)
     original = (work / "bin/agent-jobs-README.md").read_bytes()
     context = source_excerpt(original)
     write(root / "input.json", dict(question=QUESTION, context=context, license="GPL-3.0-only"))
@@ -827,11 +870,15 @@ def diagnostic(work, browser_code, observer_code, baseline, rpc_query_code):
     JOBS["guest_work"](work)
     require(0 <= browser_code <= 255 and 0 <= observer_code <= 255, "invalid process exit status")
     root, state = paths(work)
-    write(work / f"{NAME}-diagnostic.json", dict(version=3, browser_exit_status=browser_code,
-        observer_exit_status=observer_code, browser=closed_status(root / "build/cooperative-proof/browser-status.json"),
+    application = (dict(mail_exit_status=browser_code) if NAME == MAIL_NAME else
+                   dict(browser_exit_status=browser_code,
+                        browser=closed_status(root / "build/cooperative-proof/browser-status.json")))
+    write(work / f"{NAME}-diagnostic.json", dict(version=3,
+        observer_exit_status=observer_code,
         observer=closed_observer(work / f"{NAME}-observer-status.private"),
         coordinator=coordinator_diagnostic(state),
-        rpc_events=closed_rpc_events(work / f"{NAME}-rpc-events.private", baseline, rpc_query_code)))
+        rpc_events=closed_rpc_events(work / f"{NAME}-rpc-events.private", baseline, rpc_query_code),
+        **application))
 
 
 def authorize(path, event):
@@ -1453,13 +1500,58 @@ def check_panel(panel, result, revision):
                 "browser changed the discovered enrollment")
 
 
+def check_mail_panel(panel, result, provision):
+    require(set(panel) == {"broker", "real_peer_execution", "passed", "native_answer", "native_cancel",
+                         "profile_removed", "cleanup_confirmed", "no_unapproved_connection", "first_task_id",
+                         "cancel_task_id", "xpi_sha256", "question_sha256", "context_sha256", "answer_sha256",
+                         "first_result", "synthesis_levels", "contributing_peers"}
+            and panel["broker"] == "core-public-service" and panel["real_peer_execution"] is False
+            and panel["no_unapproved_connection"] is False
+            and all(panel[name] is True for name in ("passed", "native_answer", "native_cancel",
+                                                     "profile_removed", "cleanup_confirmed")),
+            "installed Thunderbird public service proof incomplete")
+    first, cancelled = panel["first_task_id"], panel["cancel_task_id"]
+    require(all(re.fullmatch(r"[0-9a-f]{32}", value) for value in (first, cancelled)) and first != cancelled,
+            "Thunderbird cancellation did not target a separate task")
+    require(panel["xpi_sha256"] == provision["xpi_sha256"]
+            and re.fullmatch(r"[0-9a-f]{64}", panel["xpi_sha256"])
+            and panel["context_sha256"] == result["source_sha256"]
+            and panel["question_sha256"] == sha(QUESTION.encode())
+            and panel["answer_sha256"] == result["output_sha256"],
+            "Thunderbird did not display the exact result for the public fixture")
+    displayed = panel["first_result"]
+    require(set(displayed) == {"execution_complete", "joining", "source_manifest_id", "package_count", "total_parts",
+                               "synthesis_levels", "provider_keys", "selected_provider_keys"}
+            and displayed["execution_complete"] is True and displayed["joining"] == "hierarchical_peer_synthesis"
+            and all(displayed[name] == result[name] for name in
+                    ("source_manifest_id", "package_count", "total_parts", "synthesis_levels"))
+            and sorted(displayed["provider_keys"]) == sorted(displayed["selected_provider_keys"])
+            == result["provider_keys"]
+            and panel["synthesis_levels"] == result["synthesis_levels"]
+            and panel["contributing_peers"] == len(result["provider_keys"]),
+            "Thunderbird output does not join the exact native peer result")
+
+
 def collect(work, revision):
     JOBS["guest_work"](work)
-    panel = read(work / f"{NAME}-panel.json", 131072)
     result = read(work / f"{NAME}-result.json")
-    check_panel(panel, result, revision)
     observed = read(work / f"{NAME}-observation.json", 1048576)
     require(observed["observed_workers_ended"] is True, "cooperative workers retained")
+    if NAME == MAIL_NAME:
+        panel = read(work / f"{NAME}-driver.private", 131072)
+        provision = read(work / f"{NAME}-provision.json", 131072)
+        root, _ = paths(work)
+        require(digest(root / "build/volparossa-public-ai.xpi") == provision["xpi_sha256"], "packaged add-on changed")
+        check_mail_panel(panel, result, provision)
+        write(work / f"{NAME}-panel.json", panel)
+    else:
+        check_panel(read(work / f"{NAME}-panel.json", 131072), result, revision)
+
+
+def cleanup_fields():
+    return dict(public_service_stopped=True, peer_brokers_stopped=True,
+                public_receipts_removed=True, socket_removed=True,
+                **{"mail_root_removed" if NAME == MAIL_NAME else "browser_root_removed": True})
 
 
 def check_evidence(value, revision, source_pins=None):
@@ -1495,18 +1587,26 @@ def check_evidence(value, revision, source_pins=None):
                     "multi-level refinement evidence accounting differs")
     require(value["source_revision"] == revision and value["success"] is True
             and all(value[field] is False for field in FALSE_SCOPE), "cooperative proof scope overstated")
-    selected = pins() if source_pins is None else source_pins
-    require(value["provision"] == selected, "browser source/runtime provenance changed")
     panel = value["panel"]
-    require(panel["browser_source_sha256"] == {name: record["sha256"] for name, record in selected["files"].items()}
-            and panel["runtime_version"] == selected["runtime"]["version"]
-            and panel["runtime_source_stamp"] == selected["runtime"]["source_stamp"]
-            and panel["runtime_sha256"] == selected["runtime"]["files"]
-            and panel["interfaces"] == ["lo"] and panel["host_read_only"] is True
-            and panel["same_owner_socket_mode"] == 0o600,
-            "actual browser source/runtime/isolation observation differs")
     result, observation = value["result"], value["observation"]
-    check_panel(value["panel"], result, revision)
+    if NAME == MAIL_NAME:
+        selected = mail_pins() if source_pins is None else source_pins
+        provision = value["provision"]
+        xpi_sha256 = provision.get("xpi_sha256")
+        require(isinstance(xpi_sha256, str) and provision == dict(selected, xpi_sha256=xpi_sha256),
+                "Mail source/runtime provenance changed")
+        check_mail_panel(panel, result, provision)
+    else:
+        selected = pins() if source_pins is None else source_pins
+        require(value["provision"] == selected, "browser source/runtime provenance changed")
+        require(panel["browser_source_sha256"] == {name: record["sha256"] for name, record in selected["files"].items()}
+                and panel["runtime_version"] == selected["runtime"]["version"]
+                and panel["runtime_source_stamp"] == selected["runtime"]["source_stamp"]
+                and panel["runtime_sha256"] == selected["runtime"]["files"]
+                and panel["interfaces"] == ["lo"] and panel["host_read_only"] is True
+                and panel["same_owner_socket_mode"] == 0o600,
+                "actual browser source/runtime/isolation observation differs")
+        check_panel(panel, result, revision)
     require(result["exact_native_receipts_verified"] is True and result["execution_complete"] is True
             and result["answer_complete"] is True and result["semantic_completeness_proven"] is False
             and (1 if TRIAL else 2) <= result["synthesis_levels"] <= 16
@@ -1531,8 +1631,7 @@ def check_evidence(value, revision, source_pins=None):
                 and re.fullmatch(r"[0-9a-f]{64}", entry["dataset_sha256"]), "observed worker provenance changed")
     require(value["private_cleanup"] == dict(observed_compute_processes_ended=True, model_runtime_removed=True,
             private_job_roots_removed=True, publisher_key_removed=True), "private owned state remains")
-    require(value["cleanup"] == dict(public_service_stopped=True, peer_brokers_stopped=True,
-            browser_root_removed=True, public_receipts_removed=True, socket_removed=True), "app/service state remains")
+    require(value["cleanup"] == cleanup_fields(), "app/service state remains")
     JOBS["CUSTODY"]["validate_path"](value["path"], value["peers"], value["layout"], "fetch", payload_minimum=1)
     for node in value["layout"]["provider_nodes"]:
         application = value["path"]["privacy"]["exit"]["provider_application"][node]
@@ -1552,9 +1651,7 @@ def evidence(work, revision):
     for unit in units:
         status = subprocess.check_output(["systemctl", "show", "--property=ActiveState", "--value", unit], text=True).strip()
         require(status in ("inactive", "failed"), "owned service still active")
-    cleanup = dict(public_service_stopped=True, peer_brokers_stopped=True, browser_root_removed=True,
-                   public_receipts_removed=True, socket_removed=True)
-    write(work / f"{NAME}-cleanup.json", cleanup)
+    write(work / f"{NAME}-cleanup.json", cleanup_fields())
     value = {name: read(work / f"{NAME}-{name}.json", 1048576)
              for name in ("provision", "panel", "observation", "result", "input", "cleanup")}
     value.update(source_revision=revision, success=True, **dict.fromkeys(FALSE_SCOPE, False),
@@ -1578,7 +1675,8 @@ def finalize(work, revision, status, complete, remaining, phase, blocker):
     host = read(host_path) if host_path.is_file() else {}
     inventory_path = work / f"{NAME}-inventory.private"
     inventory = closed_inventory(read(inventory_path, 4096)) if TRIAL and inventory_path.is_file() else None
-    write(work / f"{NAME}-smoke.json", dict(report_kind="volparossa-cooperative-browser", schema_version=1,
+    write(work / f"{NAME}-smoke.json", dict(report_kind=f"volparossa-cooperative-{'mail' if NAME == MAIL_NAME else 'browser'}",
+        schema_version=1,
         source_revision=revision, runner_exit_status=status, phase=phase,
         observed_blocker=None if blocker == "NONE" else blocker, evidence=value, host_state=host,
         preselection_diagnostic=closed_preselection_events(work / "logs-client.txt"),
@@ -1590,9 +1688,10 @@ def finalize(work, revision, status, complete, remaining, phase, blocker):
 def check_report(value, revision):
     check_trial(value)
     require(re.fullmatch(r"[0-9a-f]{40}", revision) and value["source_revision"] == revision
-            and value["report_kind"] == "volparossa-cooperative-browser" and value["schema_version"] == 1
+            and value["report_kind"] == f"volparossa-cooperative-{'mail' if NAME == MAIL_NAME else 'browser'}"
+            and value["schema_version"] == 1
             and value["success"] is True and value["runner_exit_status"] == 0
-            and value["phase"] == "agent-cooperative-browser-complete" and value["observed_blocker"] is None
+            and value["phase"] == f"{NAME}-complete" and value["observed_blocker"] is None
             and value["cleanup"] == dict(complete=True, remaining_owned_objects=0)
             and value["host_state"]["unchanged"] is True
             and value["host_state"]["before_sha256"] == value["host_state"]["after_sha256"],
@@ -1601,15 +1700,19 @@ def check_report(value, revision):
 
 
 def main(args):
+    global NAME
     if args[:1] == ["--trial"]:
         require(len(args) >= 3, "cooperative trial command missing")
         select_trial(args[1])
+        args = args[2:]
+    elif args[:2] == ["--client", "mail"]:
+        NAME = MAIL_NAME
         args = args[2:]
     if len(args) == 2 and args[0] in ("account-home-prepare", "account-home-cleanup"):
         account_home(Path(args[1]), cleanup=args[0] == "account-home-cleanup")
         return
     if args == ["export-names"]:
-        print("\n".join(EXPORT_NAMES))
+        print("\n".join(name.replace("agent-cooperative-browser-", f"{NAME}-", 1) for name in EXPORT_NAMES))
     elif len(args) == 2 and args[0] == "await-inventory":
         await_inventory(Path(args[1]))
     elif len(args) == 2 and args[0] == "provision":

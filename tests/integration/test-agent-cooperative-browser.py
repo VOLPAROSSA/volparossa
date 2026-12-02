@@ -30,11 +30,11 @@ def bounded_selector(source, start, stop):
     selector = start + body
     condition = r'\[ "\$\{agent_[a-z_]+:-no\}" = yes \]'
     allowed = re.compile(
-        r'set --(?: "\$(?:@|jobs_root)"| [a-z0-9.-]+)*'
+        r'set --(?: "\$(?:@|jobs_root|jobs_key_[ab])"| [a-z0-9.-]+)*'
         r'|if ' + condition + r'(?: \|\| ' + condition + r')*; then'
         r'|fi|jobs_prepare_command=prepare(?:-code-proposal)?')
     if len(selector) > 4096 or any(not allowed.fullmatch(line.strip())
-                                  for line in selector.splitlines()):
+                                  for line in selector.strip().splitlines()):
         raise AssertionError("argument selector contains non-selection commands")
     subprocess.run(["sh", "-n"], input=selector, text=True, timeout=3, check=True)
     return selector
@@ -485,6 +485,44 @@ benchmark_select_route() { printf 'connect\n'; }
 
 
 class CooperativeBrowserProof(unittest.TestCase):
+    def test_mail_evidence_binds_native_answer_source_providers_and_cleanup(self):
+        check = runpy.run_path(str(HERE / "agent-cooperative-browser.py"))
+        with mock.patch("builtins.print"):
+            check["main"](["--client", "mail", "export-names"])
+        value = fixture()
+        result = value["result"]
+        pins = check["mail_pins"]()
+        xpi = "a" * 64
+        value["provision"] = dict(pins, xpi_sha256=xpi)
+        del value["cleanup"]["browser_root_removed"]
+        value["cleanup"]["mail_root_removed"] = True
+        fields = ("source_manifest_id", "package_count", "total_parts", "synthesis_levels",
+                  "provider_keys", "execution_complete")
+        value["panel"] = dict(broker="core-public-service", real_peer_execution=False, passed=True,
+            native_answer=True, native_cancel=True, profile_removed=True, cleanup_confirmed=True,
+            no_unapproved_connection=False, first_task_id="1" * 32, cancel_task_id="2" * 32,
+            xpi_sha256=xpi, question_sha256=check["sha"](check["QUESTION"].encode()),
+            context_sha256=result["source_sha256"], answer_sha256=result["output_sha256"],
+            synthesis_levels=result["synthesis_levels"], contributing_peers=2,
+            first_result=dict({name: result[name] for name in fields},
+                selected_provider_keys=list(reversed(result["provider_keys"])), joining="hierarchical_peer_synthesis"))
+        check["check_evidence"](value, REVISION)
+        for mutation in (
+            lambda v: v["panel"].update(broker="synthetic-public-wire-fixture"),
+            lambda v: v["panel"].update(answer_sha256="b" * 64),
+            lambda v: v["panel"].update(cancel_task_id=v["panel"]["first_task_id"]),
+            lambda v: v["panel"].update(private_data="message fixture"),
+            lambda v: v["panel"]["first_result"].update(selected_provider_keys=["c" * 64, "d" * 64]),
+            lambda v: v["provision"].update(revision="3" * 40),
+            lambda v: v["observation"].update(observed_workers_ended=False),
+        ):
+            bad = copy.deepcopy(value)
+            mutation(bad)
+            with self.assertRaises(ValueError):
+                check["check_evidence"](bad, REVISION)
+        with self.assertRaises(ValueError):
+            check["check_evidence"](fixture(), REVISION)
+
     def test_discovered_synthesis_requires_exact_nondefault_serialized_profile(self):
         # DerivedDataset serializes Smol360 explicitly; omission belongs only to
         # the historical 135M schema. Keep exact equality, not a subset check.
@@ -722,8 +760,7 @@ class CooperativeBrowserProof(unittest.TestCase):
 
     def test_discovered_selector_is_explicit_and_service_argv_has_no_fixed_peers(self):
         source = (HERE / "agent-cooperative-browser.sh").read_text()
-        selected = source.split('    set -- --model-profile', 1)[1].split('    PHASE=agent-cooperative-browser-service', 1)[0]
-        selector = 'set -- --model-profile' + selected
+        selector = bounded_selector(source, '\n    set -- --model-profile', '    PHASE=$cooperative_proof_name-service')
         for flag, expected in (("no", ["--model-profile", "smollm2-135m-v1", "--provider-key", "peer-a", "--provider-key", "peer-b"]),
                                ("yes", ["--model-profile", "smollm2-360m-v1", "--discover-peers", "--refine-incomplete", "--refinement-levels", "4"])):
             inert = 'jobs_key_a=peer-a\njobs_key_b=peer-b\nagent_cooperative_browser_discovered="$1"\n' + selector + '\nprintf "%s\\0" "$@"\n'
@@ -1325,7 +1362,7 @@ agent_jobs_cgroup_empty() { return 0; }
 
     def test_preview_and_inner_driver_are_nonmutating_and_syntactically_valid(self):
         for name in ("run-alpha-topology-vm.sh", "kvm-alpha-topology.sh"):
-            for scenario in ("agent-cooperative-browser", "agent-cooperative-browser-discovered"):
+            for scenario in ("agent-cooperative-browser", "agent-cooperative-browser-discovered", "agent-cooperative-mail"):
                 result = subprocess.run(["sh", str(HERE / name), "--preview", "--scenario", scenario],
                                         capture_output=True, text=True, timeout=5, check=True)
                 self.assertIn("PREVIEW ONLY", result.stdout)
@@ -1343,10 +1380,10 @@ agent_jobs_cgroup_empty() { return 0; }
         gate = re.sub(r'^elif ', 'if ', gate, count=1)
         condition = r'\[ "\$scenario" = [a-z-]+ \]'
         self.assertRegex(gate, r'^if ' + condition + r'(?: \|\| ' + condition + r')*; then$')
-        cohorts = {"agent-cooperative-browser", "agent-cooperative-browser-discovered",
+        cohorts = {"agent-cooperative-browser", "agent-cooperative-browser-discovered", "agent-cooperative-mail",
                    "agent-cooperative-code", "agent-cooperative-code-proposal"}
         selected_cohorts = re.findall(r'= ([a-z-]+) \]', gate)
-        self.assertEqual(len(selected_cohorts), 4)
+        self.assertEqual(len(selected_cohorts), len(cohorts))
         self.assertEqual(set(selected_cohorts), cohorts)
         for scenario in sorted(cohorts) + ["protected-quote", "transaction-abci", "agent-public-document", "agent-jobs", "unknown", ""]:
             script = 'set -eu\nscenario=$1\n' + gate + '\n printf selected\nelse\n printf rejected\nfi\n'
@@ -1355,9 +1392,10 @@ agent_jobs_cgroup_empty() { return 0; }
             self.assertEqual(result.stdout, "selected" if scenario in cohorts else "rejected")
         self.assertIn('"tests/integration/$scenario.py" export-names', selected_export)
         self.assertIn('agent-cooperative-browser.py --trial discovered-360m', selected_export)
+        self.assertIn('agent-cooperative-browser.py --client mail', selected_export)
         self.assertIn("libgtk-3-0t64", driver)
         selector = runpy.run_path(str(HERE / "test-cooperative-code-vm-contract.py"))["selected_topology_argv"]
-        for scenario in ("agent-cooperative-browser", "agent-cooperative-browser-discovered"):
+        for scenario in ("agent-cooperative-browser", "agent-cooperative-browser-discovered", "agent-cooperative-mail"):
             argv = selector(scenario)
             self.assertEqual(argv[argv.index("--scenario") + 1], scenario)
             self.assertNotIn("--code-bundle", argv)

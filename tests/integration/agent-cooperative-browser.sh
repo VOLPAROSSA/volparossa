@@ -1,34 +1,43 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
-# The same real peer graph as agent-public-document, driven by a genuine Gecko panel.
 # shellcheck disable=SC2154,SC2034
 
+cooperative_proof_name=agent-cooperative-browser
+if [ "${agent_cooperative_mail:-no}" = yes ]; then
+    cooperative_proof_name=agent-cooperative-mail
+fi
+
 agent_cooperative_browser_python() {
-    if [ "${agent_cooperative_browser_discovered:-no}" = yes ]; then
+    if [ "$cooperative_proof_name" = agent-cooperative-mail ]; then
+        set -- --client mail "$@"
+    elif [ "${agent_cooperative_browser_discovered:-no}" = yes ]; then
         set -- --trial discovered-360m "$@"
     fi
     python3 -B "$source_directory/tests/integration/agent-cooperative-browser.py" "$@"
 }
 
 agent_cooperative_browser_run() {
-    PHASE=agent-cooperative-browser-provision
+    PHASE=$cooperative_proof_name-provision
     cooperative_root=$jobs_root/browser
     cooperative_state=$jobs_source/public-browser
     cooperative_socket=$jobs_source/public.sock
-    cooperative_script=$source_directory/tests/integration/agent-cooperative-browser.py
     for cooperative_file in agent-cooperative-browser.py agent-cooperative-browser-pins.json \
         agent-private-task-browser-pins.json agent-public-document-smoke.py agent-document-synthesis.py; do
         install -o root -g root -m 0555 "$source_directory/tests/integration/$cooperative_file" "$WORK/bin/$cooperative_file"
     done
     set --
-    if [ "${agent_cooperative_browser_discovered:-no}" = yes ]; then
+    if [ "$cooperative_proof_name" = agent-cooperative-mail ]; then
+        install -o root -g root -m 0444 "$source_directory/tests/integration/agent-cooperative-mail-pins.json" \
+            "$WORK/bin/agent-cooperative-mail-pins.json"
+        set -- --client mail
+    elif [ "${agent_cooperative_browser_discovered:-no}" = yes ]; then
         set -- --trial discovered-360m
     fi
     setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups \
         --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
         -- python3 -B "$WORK/bin/agent-cooperative-browser.py" "$@" provision "$WORK" \
-        >"$WORK/agent-cooperative-browser-input.json" || fail COOPERATIVE_BROWSER_PROVISION_FAILED
-    install -m 0600 "$cooperative_root/provision.json" "$WORK/agent-cooperative-browser-provision.json"
+        >"$WORK/$cooperative_proof_name-input.json" || fail COOPERATIVE_BROWSER_PROVISION_FAILED
+    install -m 0600 "$cooperative_root/provision.json" "$WORK/$cooperative_proof_name-provision.json"
     for cooperative_part in venv model; do
         cooperative_name=document-model
         [ "$cooperative_part" != venv ] || cooperative_name=document-runtime
@@ -49,7 +58,7 @@ agent_cooperative_browser_run() {
     if [ "${agent_cooperative_browser_discovered:-no}" = yes ]; then
         set -- --model-profile smollm2-360m-v1 --discover-peers --refine-incomplete --refinement-levels 4
     fi
-    PHASE=agent-cooperative-browser-service
+    PHASE=$cooperative_proof_name-service
     systemd-run --no-block --unit="$cooperative_unit" --slice=system.slice --service-type=exec \
         --property=CollectMode=inactive --property=Restart=no --property=UMask=0077 \
         --property=User=volparossa --property=Group=volparossa --property=NoNewPrivileges=yes \
@@ -59,8 +68,8 @@ agent_cooperative_browser_run() {
         --property=ProtectSystem=strict --property=ProtectHome=yes \
         --property="ReadWritePaths=$jobs_source" --property="InaccessiblePaths=$cooperative_hidden" \
         --property=KillMode=control-group --property=TimeoutStopSec=20s --property=RuntimeMaxSec=2700s \
-        --property="StandardOutput=append:$WORK/agent-cooperative-browser-service.log" \
-        --property="StandardError=append:$WORK/agent-cooperative-browser-service.err" \
+        --property="StandardOutput=append:$WORK/$cooperative_proof_name-service.log" \
+        --property="StandardError=append:$WORK/$cooperative_proof_name-service.err" \
         -- "$binary_directory/volparossa" --control-socket "$WORK/runtime-client/control/agent.sock" \
         compute public-serve --socket "$cooperative_socket" --state-parent "$cooperative_state" \
         --runtime-root "$jobs_source/document-runtime" --model-root "$jobs_source/document-model" \
@@ -75,12 +84,23 @@ agent_cooperative_browser_run() {
         sleep 0.1
     done
     [ "$(stat -Lc '%a:%u' "$cooperative_socket")" = "600:$AGENT_UID" ] || fail COOPERATIVE_BROWSER_SOCKET_AUTHORITY
-    PHASE=agent-cooperative-browser-panel
+    PHASE=$cooperative_proof_name-panel
     content_custody_phase_start fetch
-    # sysusers records the account home but does not create it in this non-package
-    # guest. Create only the exact missing home; cleanup removes it only if still empty.
-    agent_cooperative_browser_python account-home-prepare "$WORK" || fail COOPERATIVE_BROWSER_HOME_FAILED
-    # The normal service-user transition chooses the account home without a HOME override.
+    if [ "$cooperative_proof_name" = agent-cooperative-mail ]; then
+        set -- --pipe --property=PrivateNetwork=yes --property=PrivateTmp=yes --property=ProtectHome=yes \
+            --property=ProtectSystem=strict --property="ReadWritePaths=$cooperative_root/build/cooperative-proof" \
+            -- python3 -B "$cooperative_root/tests/public_ai_thunderbird.py" \
+            --archive "$cooperative_root/thunderbird.tar.xz" --xpi "$cooperative_root/build/volparossa-public-ai.xpi" \
+            --core-socket "$cooperative_socket" --public-fixture "$cooperative_root/input.json" \
+            --observer-directory "$cooperative_root/build/cooperative-proof"
+        cooperative_driver_output=$WORK/$cooperative_proof_name-driver.private
+    else
+        agent_cooperative_browser_python account-home-prepare "$WORK" || fail COOPERATIVE_BROWSER_HOME_FAILED
+        set -- -- python3 -B "$cooperative_root/scripts/smoke_cooperative_compute.py" \
+            --stage "$cooperative_root/build/firefox-esr" --output "$cooperative_root/build/cooperative-proof" \
+            --socket "$cooperative_socket" --input "$cooperative_root/input.json" --core-revision "$expected_commit"
+        cooperative_driver_output=$WORK/$cooperative_proof_name-driver.log
+    fi
     cooperative_driver_unit=volparossa-alpha-cooperative-browser.service
     [ "$(unit_load_state "$cooperative_driver_unit")" = not-found ] || fail COOPERATIVE_BROWSER_DRIVER_COLLISION
     jobs_units="$jobs_units $cooperative_driver_unit"
@@ -89,14 +109,11 @@ agent_cooperative_browser_run() {
         --property=SetLoginEnvironment=yes --property=NoNewPrivileges=yes --property=UMask=0077 \
         --property=CapabilityBoundingSet= --property=AmbientCapabilities= --property=KillMode=control-group \
         --property=TimeoutStopSec=20s --property=RuntimeMaxSec=2520s \
-        -- python3 -B "$cooperative_root/scripts/smoke_cooperative_compute.py" \
-        --stage "$cooperative_root/build/firefox-esr" --output "$cooperative_root/build/cooperative-proof" \
-        --socket "$cooperative_socket" --input "$cooperative_root/input.json" --core-revision "$expected_commit" \
-        >"$WORK/agent-cooperative-browser-driver.log" 2>"$WORK/agent-cooperative-browser-driver.err" &
+        "$@" >"$cooperative_driver_output" 2>"$WORK/$cooperative_proof_name-driver.err" &
     jobs_batch_pid=$!
     cooperative_observer_status=0
     agent_cooperative_browser_python observe "$WORK" "$jobs_batch_pid" \
-        >"$WORK/agent-cooperative-browser-observer.log" 2>"$WORK/agent-cooperative-browser-observer.err" \
+        >"$WORK/$cooperative_proof_name-observer.log" 2>"$WORK/$cooperative_proof_name-observer.err" \
         || cooperative_observer_status=$?
     if [ "$cooperative_observer_status" -ne 0 ]; then
         systemctl kill --signal=INT --kill-whom=all "$cooperative_driver_unit" 2>/dev/null || true
@@ -108,14 +125,16 @@ agent_cooperative_browser_run() {
     # Only closed counts leave the guest; this complete bounded ring is not an export.
     cooperative_rpc_query_status=0
     "$binary_directory/volparossa" --control-socket "$WORK/runtime-client/control/agent.sock" \
-        logs --limit 1000 >"$WORK/agent-cooperative-browser-rpc-events.private" \
+        logs --limit 1000 >"$WORK/$cooperative_proof_name-rpc-events.private" \
         || cooperative_rpc_query_status=$?
     agent_cooperative_browser_python diagnostic "$WORK" "$cooperative_browser_status" "$cooperative_observer_status" \
         "$provider_baseline_ms" "$cooperative_rpc_query_status" \
         || fail COOPERATIVE_BROWSER_DIAGNOSTIC_FAILED
     [ "$cooperative_observer_status" -eq 0 ] || fail COOPERATIVE_BROWSER_PEER_PROOF_FAILED
     [ "$cooperative_browser_status" -eq 0 ] || fail COOPERATIVE_BROWSER_PANEL_FAILED
-    install -m 0600 "$cooperative_root/build/cooperative-proof/report.json" "$WORK/agent-cooperative-browser-panel.json"
+    if [ "$cooperative_proof_name" = agent-cooperative-browser ]; then
+        install -m 0600 "$cooperative_root/build/cooperative-proof/report.json" "$WORK/$cooperative_proof_name-panel.json"
+    fi
     agent_cooperative_browser_python collect "$WORK" "$expected_commit" || fail COOPERATIVE_BROWSER_RESULT_JOIN_FAILED
     content_custody_phase_finish 6
     benchmark_disconnect_route agent-jobs || fail COOPERATIVE_BROWSER_ROUTE_CLEANUP_FAILED
@@ -123,7 +142,7 @@ agent_cooperative_browser_run() {
     agent_jobs_cleanup || fail COOPERATIVE_BROWSER_PRIVATE_CLEANUP_FAILED
     agent_cooperative_browser_python evidence "$WORK" "$expected_commit" || fail COOPERATIVE_BROWSER_EVIDENCE_FAILED
     OBSERVED_BLOCKER=NONE
-    PHASE=agent-cooperative-browser-complete
+    PHASE=$cooperative_proof_name-complete
 }
 
 agent_cooperative_browser_finalize_report() {
@@ -138,5 +157,5 @@ agent_cooperative_browser_finalize_report() {
         fi
     done
     agent_cooperative_browser_python report \
-        "$WORK/agent-cooperative-browser-smoke.json" "$expected_commit"
+        "$WORK/$cooperative_proof_name-smoke.json" "$expected_commit"
 }
