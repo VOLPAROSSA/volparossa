@@ -96,7 +96,9 @@ content_custody_phase_start() {
     capture_product_logs
     provider_baseline_ms=$(client_log_baseline_ms) || fail CUSTODY_EVENT_BASELINE_UNAVAILABLE
     start_privacy_observers "content-custody-$custody_phase-privacy" || fail CUSTODY_CAPTURE_UNAVAILABLE
-    if [ "${CUSTODY_AUTOMATIC:-no}" = yes ]; then
+    if [ "${agent_cooperative_mail:-no}" = yes ]; then
+        agent_cooperative_mail_start_control_observers || fail CUSTODY_CONTROL_CAPTURE_UNAVAILABLE
+    elif [ "${CUSTODY_AUTOMATIC:-no}" = yes ]; then
         content_provider_adaptive_start_control_observer "content-provider-adaptive-custody-$custody_phase-control" \
             || fail CUSTODY_CONTROL_CAPTURE_UNAVAILABLE
     else

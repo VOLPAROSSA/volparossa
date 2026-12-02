@@ -21,6 +21,7 @@ read, write, require = JOBS["read"], JOBS["write"], JOBS["require"]
 PINS = HERE / "agent-cooperative-browser-pins.json"
 QUESTION = DOCUMENT["QUESTION"]
 NAME = "agent-cooperative-browser"
+MAIL_NAME = "agent-cooperative-mail"
 TRIAL = None  # Omitted selector preserves the original fixed-135M proof contract.
 FILES = (
     "scripts/smoke_cooperative_compute.py", "scripts/smoke_compute_model.py", "scripts/smoke_privacy.py",
@@ -123,6 +124,27 @@ PROVIDER_LIFECYCLE_EVENT_CODES = frozenset(("CONTENT_PROVIDER_REGISTERED",
     "CONTENT_PROVIDER_WITHDRAWN", "CONTENT_PROVIDER_REGISTRATION_EXPIRED",
     "CONTENT_PROVIDER_REGISTRATION_RETRY_PENDING", "CONTENT_PROVIDER_REGISTRATION_RECOVERED",
     "CONTENT_PROVIDER_REGISTRATION_FAILED"))
+MAIL_CONTROL_RELAYS = ("relay0", "relay1", "relay2")
+MAIL_RELAYS = MAIL_CONTROL_RELAYS + ("relay3", "relay4", "relay5")
+MAIL_PROTECTED_FLOW_MINIMUM = 6
+MAIL_ROUTE_MILESTONES = ("consent_authorized", "result_received", "result_verified",
+                         "cancel_authorized", "workers_ended", "capture_complete")
+EXACT_LOOKUP_EVENT_CODES = frozenset((
+    "CONTENT_EXACT_LOOKUP_STARTED", "CONTENT_EXACT_LOOKUP_FINISHED",
+    "CONTENT_EXACT_ADMISSION_TARGET_ROLE", "CONTENT_EXACT_ADMISSION_QUEUE_FULL",
+    "CONTENT_EXACT_DISPATCH_DEADLINE", "CONTENT_EXACT_DISPATCH_QUEUE_FULL",
+    "CONTENT_EXACT_ADDRESS_QUERY_STARTED", "CONTENT_EXACT_ADDRESS_QUERY_REJECTED",
+    "CONTENT_EXACT_ADDRESS_QUERY_INVALID", "CONTENT_EXACT_ADDRESS_QUERY_UNAVAILABLE",
+    "CONTENT_EXACT_ADDRESS_PROVENANCE_REJECTED", "CONTENT_EXACT_ADDRESS_TARGET_MISSING",
+    "CONTENT_EXACT_ADDRESS_HINTS_UNAVAILABLE", "CONTENT_EXACT_ADDRESS_REQUEST_REJECTED",
+    "CONTENT_EXACT_ADDRESS_UNAVAILABLE", "CONTENT_EXACT_RESOLVED_REQUEST_SENT",
+    "CONTENT_EXACT_SERVICE_REQUEST_REJECTED", "CONTENT_EXACT_OFFER_ABSENT",
+    "CONTENT_EXACT_OFFER_REJECTED", "CONTENT_EXACT_OFFER_RECHECK_REJECTED",
+    "CONTENT_EXACT_RPC_DIAL_FAILED", "CONTENT_EXACT_RPC_TIMED_OUT",
+    "CONTENT_EXACT_RPC_CONNECTION_CLOSED", "CONTENT_EXACT_RPC_PROTOCOL_UNSUPPORTED",
+    "CONTENT_EXACT_RPC_IO_FAILED", "CONTENT_EXACT_CONTROL_CONNECTION_CLOSED",
+    "CONTENT_EXACT_LOOKUP_DEADLINE", "CONTENT_EXACT_LOOKUP_AUTHORITY_INVALIDATED",
+    "CONTENT_EXACT_LOOKUP_AUTHORITY_REJECTED"))
 ANSWER_JOININGS = frozenset(("ordered_source_ranges_not_neural_synthesis", "single_source_answer",
     "hierarchical_peer_synthesis", "hierarchical_peer_synthesis_incomplete",
     "incomplete_fragment_answers", "awaiting_fragments_before_peer_synthesis"))
@@ -143,9 +165,29 @@ def select_trial(value):
     TRIAL = value
 
 
+def mail_pins():
+    value = read(HERE / "agent-cooperative-mail-pins.json")
+    require(value["version"] == 1 and value["repository"] == "https://github.com/VOLPAROSSA/volparossa-mail"
+            and re.fullmatch(r"[0-9a-f]{40}", value["revision"]), "exact reviewed mail source pin required")
+    for name, record in value["files"].items():
+        require(re.fullmatch(r"(?:[a-z0-9_-]+/)*[A-Za-z0-9_.-]+", name)
+                and all(part not in (".", "..") for part in name.split("/"))
+                and set(record) == {"bytes", "sha256"} and type(record["bytes"]) is int
+                and 0 < record["bytes"] <= 131072 and re.fullmatch(r"[0-9a-f]{64}", record["sha256"]),
+                "mail source manifest malformed")
+    runtime = value["runtime"]
+    require(set(runtime) == {"url", "bytes", "sha512"}
+            and re.fullmatch(r"https://archive\.mozilla\.org/pub/thunderbird/releases/[0-9.]+/"
+                             r"linux-x86_64/en-US/thunderbird-[0-9.]+\.tar\.xz", runtime["url"])
+            and type(runtime["bytes"]) is int and 0 < runtime["bytes"] <= 150 * 1048576
+            and re.fullmatch(r"[0-9a-f]{128}", runtime["sha512"]), "Thunderbird runtime manifest malformed")
+    return value
+
+
 def trial_fields():
     return {} if TRIAL is None else dict(trial_contract="discovered-360m",
-        scenario="agent-cooperative-browser-discovered", model_profile="smollm2-360m-v1",
+        scenario=MAIL_NAME if NAME == MAIL_NAME else "agent-cooperative-browser-discovered",
+        model_profile="smollm2-360m-v1",
         provider_selection="protected_provider_eligibility_discovery")
 
 
@@ -406,22 +448,33 @@ def fetch(url, path, record):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with urllib.request.urlopen(url, timeout=60) as response, path.open("xb") as output:
         require(response.geturl() == url, "unexpected pinned source redirect")
-        total, hashed = 0, hashlib.sha256()
+        algorithm = "sha512" if "sha512" in record else "sha256"
+        total, hashed = 0, hashlib.new(algorithm)
         while data := response.read(min(65536, record["bytes"] + 1 - total)):
             total += len(data)
             require(total <= record["bytes"], "pinned download exceeds expected size")
             hashed.update(data); output.write(data)
-    require(total == record["bytes"] and hashed.hexdigest() == record["sha256"], "download provenance differs")
+    require(total == record["bytes"] and hashed.hexdigest() == record[algorithm], "download provenance differs")
 
 
-def provision(work):
-    require(os.getuid() != 0 and work.parent == Path("/opt") and work.name.startswith("va.")
-            and JOBS["TRAIN"]["socket"].gethostname() == "volparossa-alpha"
-            and subprocess.check_output(["systemd-detect-virt"], text=True).strip() == "kvm",
-            "browser provisioning is disposable-guest-only")
-    root, _ = paths(work)
-    require(not root.exists() and not root.is_symlink(), "browser fixture must be new")
-    root.mkdir(mode=0o700)
+def provision_mail(root):
+    selected = mail_pins()
+    for name, record in selected["files"].items():
+        fetch(f"https://raw.githubusercontent.com/VOLPAROSSA/volparossa-mail/{selected['revision']}/{name}",
+              root / name, record)
+    declared = read(root / "third_party/thunderbird-extension-smoke.json")["runtime_inputs"]
+    require(all(selected["runtime"][field] == declared["distribution_" + field]
+                for field in ("url", "bytes", "sha512")), "Mail and Core Thunderbird pins differ")
+    fetch(selected["runtime"]["url"], root / "thunderbird.tar.xz", selected["runtime"])
+    (root / "scripts/public_compute_host.py").chmod(0o500)
+    (root / "build/cooperative-proof").mkdir(mode=0o700, parents=True)
+    xpi = root / "build/volparossa-public-ai.xpi"
+    subprocess.run([sys.executable, "-B", str(root / "scripts/public_compute_install.py"), "package", str(xpi)],
+                   check=True, timeout=30, stdout=subprocess.DEVNULL)
+    return dict(selected, xpi_sha256=digest(xpi))
+
+
+def provision_browser(root):
     selected = pins()
     for name, record in selected["files"].items():
         fetch(f"https://raw.githubusercontent.com/VOLPAROSSA/volparossa-browser/{selected['revision']}/{name}",
@@ -437,6 +490,18 @@ def provision(work):
         check=True, timeout=90, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     require(all(digest(root / "build/firefox-esr" / name) == expected
                 for name, expected in selected["runtime"]["files"].items()), "staged ESR runtime changed")
+    return selected
+
+
+def provision(work):
+    require(os.getuid() != 0 and work.parent == Path("/opt") and work.name.startswith("va.")
+            and JOBS["TRAIN"]["socket"].gethostname() == "volparossa-alpha"
+            and subprocess.check_output(["systemd-detect-virt"], text=True).strip() == "kvm",
+            "cooperative provisioning is disposable-guest-only")
+    root, _ = paths(work)
+    require(not root.exists() and not root.is_symlink(), "cooperative fixture must be new")
+    root.mkdir(mode=0o700)
+    selected = provision_mail(root) if NAME == MAIL_NAME else provision_browser(root)
     original = (work / "bin/agent-jobs-README.md").read_bytes()
     context = source_excerpt(original)
     write(root / "input.json", dict(question=QUESTION, context=context, license="GPL-3.0-only"))
@@ -744,7 +809,7 @@ def observer_invariant_reason(error):
     return OBSERVER_INVARIANT_REASONS.get(str(error)) if type(error) is ValueError else None
 
 
-def closed_rpc_events(path, baseline, query_code):
+def closed_event_counts(path, baseline, query_code, event_groups):
     require(type(baseline) is int and baseline > 0 and type(query_code) is int and 0 <= query_code <= 255,
             "invalid RPC event observation arguments")
     if query_code != 0:
@@ -754,9 +819,7 @@ def closed_rpc_events(path, baseline, query_code):
         require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 262144
                 and stat.S_IMODE(info.st_mode) == 0o600 and info.st_uid == os.geteuid(), "invalid private RPC event file")
         records = []
-        counts = dict.fromkeys(sorted(RPC_EVENT_CODES), 0)
-        discovery_counts = dict.fromkeys(sorted(DISCOVERY_FAILURE_EVENT_CODES), 0)
-        provider_counts = dict.fromkeys(sorted(PROVIDER_LIFECYCLE_EVENT_CODES), 0)
+        counters = {field: dict.fromkeys(sorted(events), 0) for field, events in event_groups.items()}
         for line in path.read_text(encoding="ascii").splitlines():
             match = re.fullmatch(r"([0-9]{1,20})\tlevel=([0-9])\tevent=([A-Z0-9_]{1,96})\tsession=[0-9a-f]{0,64}\tpath=(?:-|[0-9]{1,10})", line)
             require(match is not None, "invalid bounded RPC event record")
@@ -764,19 +827,62 @@ def closed_rpc_events(path, baseline, query_code):
             require(timestamp > 0 and (not records or timestamp >= records[-1]), "RPC event clock regressed")
             records.append(timestamp)
             if timestamp > baseline:
-                for group in (counts, discovery_counts, provider_counts):
+                for group in counters.values():
                     if match[3] in group:
                         group[match[3]] += 1
         require(len(records) <= 1000, "RPC event ring exceeded")
         return dict(state="valid", baseline_unix_ms=baseline, limit=1000, records=len(records),
-            window_covers_baseline=bool(records) and records[0] <= baseline,
-            matching_failures=sum(counts.values()), counts=counts,
-            discovery_failure_events=sum(discovery_counts.values()), discovery_counts=discovery_counts,
-            provider_lifecycle_counts=provider_counts)
+            window_covers_baseline=bool(records) and records[0] <= baseline, **counters)
     except FileNotFoundError:
         return dict(state="absent")
     except (OSError, ValueError, UnicodeError):
         return dict(state="invalid")
+
+
+def closed_rpc_events(path, baseline, query_code):
+    value = closed_event_counts(path, baseline, query_code, dict(
+        counts=RPC_EVENT_CODES, discovery_counts=DISCOVERY_FAILURE_EVENT_CODES,
+        provider_lifecycle_counts=PROVIDER_LIFECYCLE_EVENT_CODES))
+    if value["state"] == "valid":
+        value.update(matching_failures=sum(value["counts"].values()),
+                     discovery_failure_events=sum(value["discovery_counts"].values()))
+    return value
+
+
+def closed_mail_control(work, query_code):
+    try:
+        peers = read(work / "a01-expected-peers.json", 16384)
+        known = {peers[relay]: relay for relay in MAIL_RELAYS}
+        require(len(known) == len(MAIL_RELAYS) and all(isinstance(peer, str) and peer for peer in known),
+                "invalid fixture relay mapping")
+        initial = known[read(work / "agent-jobs-layout.json", 16384)["control_relay_peer_id"]]
+        if query_code != 0:
+            return dict(state="query_failed", initial_relay=initial)
+        current = read(work / f"{MAIL_NAME}-current-control.private", 16384)["control_relay_peer_id"]
+        require(isinstance(current, str), "invalid current control observation")
+        if not current:
+            return dict(state="no_current_control", initial_relay=initial)
+        if current not in known:
+            return dict(state="outside_fixture", initial_relay=initial)
+        return dict(state="observed", initial_relay=initial, current_relay=known[current],
+                    initial_control_matches_current=known[current] == initial)
+    except (OSError, KeyError, TypeError, ValueError):
+        return dict(state="invalid")
+
+
+def mail_route_diagnostic(work, baseline, control_query_code, relay_query_codes):
+    JOBS["guest_work"](work)
+    require(len(relay_query_codes) == len(MAIL_RELAYS) and 0 <= control_query_code <= 255,
+            "invalid Mail relay diagnostic query status")
+    groups = dict(exact_lookup_counts=EXACT_LOOKUP_EVENT_CODES,
+        discovery_counts=DISCOVERY_FAILURE_EVENT_CODES - EXACT_LOOKUP_EVENT_CODES,
+        provider_lifecycle_counts=PROVIDER_LIFECYCLE_EVENT_CODES)
+    relays = {
+        relay: closed_event_counts(work / f"{MAIL_NAME}-{relay}-events.private", baseline, code, groups)
+        for relay, code in zip(MAIL_RELAYS, relay_query_codes, strict=True)
+    }
+    write(work / f"{MAIL_NAME}-route-diagnostic.json", dict(version=1,
+        control_at_collection=closed_mail_control(work, control_query_code), relays=relays))
 
 
 def closed_preselection_events(path):
@@ -827,11 +933,15 @@ def diagnostic(work, browser_code, observer_code, baseline, rpc_query_code):
     JOBS["guest_work"](work)
     require(0 <= browser_code <= 255 and 0 <= observer_code <= 255, "invalid process exit status")
     root, state = paths(work)
-    write(work / f"{NAME}-diagnostic.json", dict(version=3, browser_exit_status=browser_code,
-        observer_exit_status=observer_code, browser=closed_status(root / "build/cooperative-proof/browser-status.json"),
+    application = (dict(mail_exit_status=browser_code) if NAME == MAIL_NAME else
+                   dict(browser_exit_status=browser_code,
+                        browser=closed_status(root / "build/cooperative-proof/browser-status.json")))
+    write(work / f"{NAME}-diagnostic.json", dict(version=3,
+        observer_exit_status=observer_code,
         observer=closed_observer(work / f"{NAME}-observer-status.private"),
         coordinator=coordinator_diagnostic(state),
-        rpc_events=closed_rpc_events(work / f"{NAME}-rpc-events.private", baseline, rpc_query_code)))
+        rpc_events=closed_rpc_events(work / f"{NAME}-rpc-events.private", baseline, rpc_query_code),
+        **application))
 
 
 def authorize(path, event):
@@ -1338,13 +1448,56 @@ def retained_result(document, fixture, layout, observed):
                 refinement=refinement, **trial_fields()) if TRIAL else {}))
 
 
-def observe(work, pid):
+def mail_route_sampler():
+    return runpy.run_path(str(HERE / "storage-consumer-route-sampler.py"))
+
+
+def mail_route_policy(peers):
+    return dict(exit_peer_id=peers["exit"], relay_peers={role: peers[role] for role in MAIL_CONTROL_RELAYS})
+
+
+def observe_mail_routes(work, pid, progress, tracked, binary, baseline):
+    sampler = mail_route_sampler()
+    diagnostic, milestones = {}, {}
+    start = time.monotonic_ns()
+
+    def route_progress(name=None):
+        require(not diagnostic, "Mail route sampling failed during native execution")
+        if name is not None:
+            milestones[name] = (time.monotonic_ns() - start) // 1_000_000
+
+    policy = mail_route_policy(read(work / "a01-expected-peers.json"))
+    layout = read(work / "agent-jobs-layout.json")
+    try:
+        with sampler["capture"](binary, work / "runtime-exit/control/agent.sock", baseline, MAIL_PROTECTED_FLOW_MINIMUM,
+                client=work / "runtime-client/control/agent.sock", policy=policy, diagnostic=diagnostic,
+                observe_transitions=True) as coverage:
+            context = coverage.current_context
+            require(context == layout["route_context_id"]
+                    and coverage.route_bindings[context]["control_relay_peer_id"] == layout["control_relay_peer_id"],
+                    "Mail route at native setup differs from the reserved layout")
+            observe_inner(work, pid, progress, tracked, route_progress=route_progress)
+        route_progress("capture_complete")
+        write(work / f"{MAIL_NAME}-route-coverage.json", dict(version=1,
+            gates=coverage.report(coverage.joined), milestones_ms=milestones, final_context_id=coverage.current_context))
+    finally:
+        if diagnostic:
+            try:
+                write(work / f"{MAIL_NAME}-route-sampler-failure.json", diagnostic)
+            except OSError:
+                pass
+
+
+def observe(work, pid, mail_route=None):
     JOBS["guest_work"](work)
     progress = dict(version=1, phase="setup", failure=None, invariant_reason=None, task_count=0,
                     observed_workers=0, cancel_workers=0, counts_saturated=False, driver_alive=None)
     tracked = dict(owner=None, tasks=[], observed={}, cancelled={})
     try:
-        observe_inner(work, pid, progress, tracked)
+        if mail_route is None:
+            observe_inner(work, pid, progress, tracked)
+        else:
+            observe_mail_routes(work, pid, progress, tracked, *mail_route)
     except (Exception, KeyboardInterrupt) as error:
         progress["failure"] = observer_error(error)
         progress["invariant_reason"] = observer_invariant_reason(error)
@@ -1368,7 +1521,8 @@ def observe(work, pid):
             pass
 
 
-def observe_inner(work, pid, progress, tracked):
+def observe_inner(work, pid, progress, tracked, route_progress=None):
+    route_progress = route_progress or (lambda _name=None: None)
     root, state = paths(work)
     output = root / "build/cooperative-proof"
     progress["phase"] = "owner_binding"
@@ -1383,6 +1537,7 @@ def observe_inner(work, pid, progress, tracked):
     first = None
     result = None
     while JOBS["alive"](owner) and time.monotonic() < deadline:
+        route_progress()
         progress["phase"] = "awaiting_consent"
         if not consent and (output / "pre-consent.json").exists():
             progress["phase"] = "consent_precheck"
@@ -1391,6 +1546,7 @@ def observe_inner(work, pid, progress, tracked):
                     and all(JOBS["worker_snapshot"](work, node, broker) is None for node, broker in brokers.items()),
                     "task executed before explicit public consent")
             progress["phase"] = "consent_authorization"
+            route_progress("consent_authorized")
             authorize(output / "authorize.json", "allow_explicit_public_submit")
             consent = True
         progress["phase"] = "task_scan"
@@ -1406,9 +1562,11 @@ def observe_inner(work, pid, progress, tracked):
         if first and result is None and (output / "result-received.json").exists():
             progress["phase"] = "result_join"
             marker(output / "result-received.json", "public_result_received")
+            route_progress("result_received")
             result = retained_result(first / "document", read(root / "input.json"), layout, observed)
             write(work / f"{NAME}-result.json", result)
             progress["phase"] = "result_authorization"
+            route_progress("result_verified")
             authorize(output / "result-verified.json", "public_result_verified")
         if len(tasks) == 2:
             progress["phase"] = "cancel_worker_scan"
@@ -1417,6 +1575,7 @@ def observe_inner(work, pid, progress, tracked):
             if cancelled and not (output / "cancel-authorize.json").exists():
                 progress["phase"] = "cancel_authorization"
                 marker(output / "cancel-admitted.json", "public_cancel_target_admitted")
+                route_progress("cancel_authorized")
                 authorize(output / "cancel-authorize.json", "allow_scoped_public_cancel")
         time.sleep(0.05)
     progress["phase"] = "completion_check"
@@ -1424,6 +1583,7 @@ def observe_inner(work, pid, progress, tracked):
             "browser did not complete both real public tasks within fixture bound")
     progress["phase"] = "worker_cleanup_check"
     check_task_workers_ended([*observed.values(), *cancelled.values()])
+    route_progress("workers_ended")
     progress["phase"] = "observation_write"
     write(work / f"{NAME}-observation.json", dict(no_dispatch_before_consent=True,
         real_fragment_peers=sorted({entry["node"] for entry in observed.values() if entry["level"] is None}),
@@ -1453,13 +1613,102 @@ def check_panel(panel, result, revision):
                 "browser changed the discovered enrollment")
 
 
+def check_mail_panel(panel, result, provision):
+    require(set(panel) == {"broker", "real_peer_execution", "passed", "native_answer", "native_cancel",
+                         "profile_removed", "cleanup_confirmed", "no_unapproved_connection", "first_task_id",
+                         "cancel_task_id", "xpi_sha256", "question_sha256", "context_sha256", "answer_sha256",
+                         "first_result", "synthesis_levels", "contributing_peers"}
+            and panel["broker"] == "core-public-service" and panel["real_peer_execution"] is False
+            and panel["no_unapproved_connection"] is False
+            and all(panel[name] is True for name in ("passed", "native_answer", "native_cancel",
+                                                     "profile_removed", "cleanup_confirmed")),
+            "installed Thunderbird public service proof incomplete")
+    first, cancelled = panel["first_task_id"], panel["cancel_task_id"]
+    require(all(re.fullmatch(r"[0-9a-f]{32}", value) for value in (first, cancelled)) and first != cancelled,
+            "Thunderbird cancellation did not target a separate task")
+    require(panel["xpi_sha256"] == provision["xpi_sha256"]
+            and re.fullmatch(r"[0-9a-f]{64}", panel["xpi_sha256"])
+            and panel["context_sha256"] == result["source_sha256"]
+            and panel["question_sha256"] == sha(QUESTION.encode())
+            and panel["answer_sha256"] == result["output_sha256"],
+            "Thunderbird did not display the exact result for the public fixture")
+    displayed = panel["first_result"]
+    require(set(displayed) == {"execution_complete", "joining", "source_manifest_id", "package_count", "total_parts",
+                               "synthesis_levels", "provider_keys", "selected_provider_keys"}
+            and displayed["execution_complete"] is True and displayed["joining"] == "hierarchical_peer_synthesis"
+            and all(displayed[name] == result[name] for name in
+                    ("source_manifest_id", "package_count", "total_parts", "synthesis_levels"))
+            and sorted(displayed["provider_keys"]) == sorted(displayed["selected_provider_keys"])
+            == result["provider_keys"]
+            and panel["synthesis_levels"] == result["synthesis_levels"]
+            and panel["contributing_peers"] == len(result["provider_keys"]),
+            "Thunderbird output does not join the exact native peer result")
+
+
 def collect(work, revision):
     JOBS["guest_work"](work)
-    panel = read(work / f"{NAME}-panel.json", 131072)
     result = read(work / f"{NAME}-result.json")
-    check_panel(panel, result, revision)
     observed = read(work / f"{NAME}-observation.json", 1048576)
     require(observed["observed_workers_ended"] is True, "cooperative workers retained")
+    if NAME == MAIL_NAME:
+        panel = read(work / f"{NAME}-driver.private", 131072)
+        provision = read(work / f"{NAME}-provision.json", 131072)
+        root, _ = paths(work)
+        require(digest(root / "build/volparossa-public-ai.xpi") == provision["xpi_sha256"], "packaged add-on changed")
+        check_mail_panel(panel, result, provision)
+        write(work / f"{NAME}-panel.json", panel)
+    else:
+        check_panel(read(work / f"{NAME}-panel.json", 131072), result, revision)
+
+
+def cleanup_fields():
+    return dict(public_service_stopped=True, peer_brokers_stopped=True,
+                public_receipts_removed=True, socket_removed=True,
+                **{"mail_root_removed" if NAME == MAIL_NAME else "browser_root_removed": True})
+
+
+def check_mail_path(path, peers, layout):
+    sampler, policy = mail_route_sampler(), mail_route_policy(peers)
+    initial, final = path["initial_route"], path["selected_route"]
+    coverage = path["route_coverage"]
+    require(set(coverage) == {"version", "gates", "milestones_ms", "final_context_id"}
+            and type(coverage["version"]) is int and coverage["version"] == 1,
+            "Mail protected route coverage is missing")
+    milestones = coverage["milestones_ms"]
+    require(set(milestones) == set(MAIL_ROUTE_MILESTONES)
+            and all(type(value) is int and value >= 0 for value in milestones.values()),
+            "Mail native route milestones are incomplete")
+    times = [milestones[name] for name in MAIL_ROUTE_MILESTONES]
+    require(times == sorted(times), "Mail native route milestones are out of sequence")
+    gates = coverage["gates"]
+    sampler["validate_summary"](gates, gates["event_baseline_unix_ms"], MAIL_PROTECTED_FLOW_MINIMUM)
+    for selected in (initial, final):
+        sampler["validate_phase_route"](policy, selected, gates)
+    require(final["route_context_id"] == coverage["final_context_id"],
+            "Mail final route differs from the drained route sample")
+    routes = {route["route_context_id"]: route for route in gates["observed_context_routes"]}
+    require(initial["route_context_id"] == layout["route_context_id"]
+            and routes[layout["route_context_id"]]["control_relay_peer_id"] == layout["control_relay_peer_id"],
+            "Mail initial route differs from the reserved layout")
+
+    captures = path.get("control_candidates")
+    require(isinstance(captures, dict) and set(captures) == set(MAIL_CONTROL_RELAYS)
+            and layout["provider_nodes"] == ["relay4", "relay5"], "Mail control graph evidence is incomplete")
+    role_by_peer = {peers[role]: role for role in MAIL_CONTROL_RELAYS}
+    primary = role_by_peer[layout["control_relay_peer_id"]]
+    require(captures[primary] == path["control_privacy"], "Mail initial control capture is inconsistent")
+    for node, capture in captures.items():
+        JOBS["CUSTODY"]["SHARED"]["validate_control"](capture, node, layout["provider_nodes"],
+                                                    missing=False, require_contacts=False)
+    JOBS["CUSTODY"]["validate_path"](dict(path, selected_route=initial, gates=gates), peers, layout,
+                                    "fetch", payload_minimum=1)
+    for flow in gates["exit_flow_contexts"]:
+        if flow["completed"]:
+            for leg in routes[flow["route_context_id"]]["scope"]["paths"]:
+                capture = path["privacy"][role_by_peer[leg["relay_peer_id"]]]
+                require(capture["client_leg_wireguard_data_datagrams"] > 16
+                        and capture["exit_leg_wireguard_data_datagrams"] > 16,
+                        "a completed Mail flow lacks its physical WireGuard legs")
 
 
 def check_evidence(value, revision, source_pins=None):
@@ -1495,18 +1744,26 @@ def check_evidence(value, revision, source_pins=None):
                     "multi-level refinement evidence accounting differs")
     require(value["source_revision"] == revision and value["success"] is True
             and all(value[field] is False for field in FALSE_SCOPE), "cooperative proof scope overstated")
-    selected = pins() if source_pins is None else source_pins
-    require(value["provision"] == selected, "browser source/runtime provenance changed")
     panel = value["panel"]
-    require(panel["browser_source_sha256"] == {name: record["sha256"] for name, record in selected["files"].items()}
-            and panel["runtime_version"] == selected["runtime"]["version"]
-            and panel["runtime_source_stamp"] == selected["runtime"]["source_stamp"]
-            and panel["runtime_sha256"] == selected["runtime"]["files"]
-            and panel["interfaces"] == ["lo"] and panel["host_read_only"] is True
-            and panel["same_owner_socket_mode"] == 0o600,
-            "actual browser source/runtime/isolation observation differs")
     result, observation = value["result"], value["observation"]
-    check_panel(value["panel"], result, revision)
+    if NAME == MAIL_NAME:
+        selected = mail_pins() if source_pins is None else source_pins
+        provision = value["provision"]
+        xpi_sha256 = provision.get("xpi_sha256")
+        require(isinstance(xpi_sha256, str) and provision == dict(selected, xpi_sha256=xpi_sha256),
+                "Mail source/runtime provenance changed")
+        check_mail_panel(panel, result, provision)
+    else:
+        selected = pins() if source_pins is None else source_pins
+        require(value["provision"] == selected, "browser source/runtime provenance changed")
+        require(panel["browser_source_sha256"] == {name: record["sha256"] for name, record in selected["files"].items()}
+                and panel["runtime_version"] == selected["runtime"]["version"]
+                and panel["runtime_source_stamp"] == selected["runtime"]["source_stamp"]
+                and panel["runtime_sha256"] == selected["runtime"]["files"]
+                and panel["interfaces"] == ["lo"] and panel["host_read_only"] is True
+                and panel["same_owner_socket_mode"] == 0o600,
+                "actual browser source/runtime/isolation observation differs")
+        check_panel(panel, result, revision)
     require(result["exact_native_receipts_verified"] is True and result["execution_complete"] is True
             and result["answer_complete"] is True and result["semantic_completeness_proven"] is False
             and (1 if TRIAL else 2) <= result["synthesis_levels"] <= 16
@@ -1531,14 +1788,16 @@ def check_evidence(value, revision, source_pins=None):
                 and re.fullmatch(r"[0-9a-f]{64}", entry["dataset_sha256"]), "observed worker provenance changed")
     require(value["private_cleanup"] == dict(observed_compute_processes_ended=True, model_runtime_removed=True,
             private_job_roots_removed=True, publisher_key_removed=True), "private owned state remains")
-    require(value["cleanup"] == dict(public_service_stopped=True, peer_brokers_stopped=True,
-            browser_root_removed=True, public_receipts_removed=True, socket_removed=True), "app/service state remains")
-    JOBS["CUSTODY"]["validate_path"](value["path"], value["peers"], value["layout"], "fetch", payload_minimum=1)
+    require(value["cleanup"] == cleanup_fields(), "app/service state remains")
+    if NAME == MAIL_NAME:
+        check_mail_path(value["path"], value["peers"], value["layout"])
+    else:
+        JOBS["CUSTODY"]["validate_path"](value["path"], value["peers"], value["layout"], "fetch", payload_minimum=1)
+        require(value["path"]["gates"]["exit_mptcp_tls_completed"] >= 6, "protected task completions missing")
     for node in value["layout"]["provider_nodes"]:
         application = value["path"]["privacy"]["exit"]["provider_application"][node]
         require(application["request_packets"] > 0 and application["response_payload_bytes"] > 0,
                 "one selected executor did not exchange real protected traffic")
-    require(value["path"]["gates"]["exit_mptcp_tls_completed"] >= 6, "protected task completions missing")
 
 
 def evidence(work, revision):
@@ -1552,9 +1811,7 @@ def evidence(work, revision):
     for unit in units:
         status = subprocess.check_output(["systemctl", "show", "--property=ActiveState", "--value", unit], text=True).strip()
         require(status in ("inactive", "failed"), "owned service still active")
-    cleanup = dict(public_service_stopped=True, peer_brokers_stopped=True, browser_root_removed=True,
-                   public_receipts_removed=True, socket_removed=True)
-    write(work / f"{NAME}-cleanup.json", cleanup)
+    write(work / f"{NAME}-cleanup.json", cleanup_fields())
     value = {name: read(work / f"{NAME}-{name}.json", 1048576)
              for name in ("provision", "panel", "observation", "result", "input", "cleanup")}
     value.update(source_revision=revision, success=True, **dict.fromkeys(FALSE_SCOPE, False),
@@ -1562,8 +1819,15 @@ def evidence(work, revision):
         peers=read(work / "a01-expected-peers.json"), layout=layout,
         path=dict(selected_route=read(work / "content-custody-fetch-live-selection.json"),
             privacy={role: read(work / f"content-custody-fetch-privacy-{role}.json") for role in JOBS["CUSTODY"]["ROLES"]},
-            control_privacy=read(work / "content-provider-custody-fetch-control.json"),
-            gates=read(work / "content-custody-fetch-gates.json")))
+            control_privacy=read(work / "content-provider-custody-fetch-control.json")))
+    if NAME == MAIL_NAME:
+        value["path"].update(initial_route=read(work / "agent-jobs-selection.json"),
+                             route_coverage=read(work / f"{MAIL_NAME}-route-coverage.json", 65536))
+        value["path"]["control_candidates"] = {
+            relay: read(work / f"{MAIL_NAME}-control-{relay}.json", 65536) for relay in MAIL_CONTROL_RELAYS
+        }
+    else:
+        value["path"]["gates"] = read(work / "content-custody-fetch-gates.json")
     value.update(trial_fields())
     if TRIAL:
         value["model_provision"] = read(work / "agent-jobs-provision.json")
@@ -1578,7 +1842,8 @@ def finalize(work, revision, status, complete, remaining, phase, blocker):
     host = read(host_path) if host_path.is_file() else {}
     inventory_path = work / f"{NAME}-inventory.private"
     inventory = closed_inventory(read(inventory_path, 4096)) if TRIAL and inventory_path.is_file() else None
-    write(work / f"{NAME}-smoke.json", dict(report_kind="volparossa-cooperative-browser", schema_version=1,
+    write(work / f"{NAME}-smoke.json", dict(report_kind=f"volparossa-cooperative-{'mail' if NAME == MAIL_NAME else 'browser'}",
+        schema_version=1,
         source_revision=revision, runner_exit_status=status, phase=phase,
         observed_blocker=None if blocker == "NONE" else blocker, evidence=value, host_state=host,
         preselection_diagnostic=closed_preselection_events(work / "logs-client.txt"),
@@ -1590,9 +1855,10 @@ def finalize(work, revision, status, complete, remaining, phase, blocker):
 def check_report(value, revision):
     check_trial(value)
     require(re.fullmatch(r"[0-9a-f]{40}", revision) and value["source_revision"] == revision
-            and value["report_kind"] == "volparossa-cooperative-browser" and value["schema_version"] == 1
+            and value["report_kind"] == f"volparossa-cooperative-{'mail' if NAME == MAIL_NAME else 'browser'}"
+            and value["schema_version"] == 1
             and value["success"] is True and value["runner_exit_status"] == 0
-            and value["phase"] == "agent-cooperative-browser-complete" and value["observed_blocker"] is None
+            and value["phase"] == f"{NAME}-complete" and value["observed_blocker"] is None
             and value["cleanup"] == dict(complete=True, remaining_owned_objects=0)
             and value["host_state"]["unchanged"] is True
             and value["host_state"]["before_sha256"] == value["host_state"]["after_sha256"],
@@ -1601,23 +1867,37 @@ def check_report(value, revision):
 
 
 def main(args):
+    global NAME
     if args[:1] == ["--trial"]:
         require(len(args) >= 3, "cooperative trial command missing")
         select_trial(args[1])
+        args = args[2:]
+    elif args[:2] == ["--client", "mail"]:
+        NAME = MAIL_NAME
+        select_trial("discovered-360m")
         args = args[2:]
     if len(args) == 2 and args[0] in ("account-home-prepare", "account-home-cleanup"):
         account_home(Path(args[1]), cleanup=args[0] == "account-home-cleanup")
         return
     if args == ["export-names"]:
-        print("\n".join(EXPORT_NAMES))
+        names = [name.replace("agent-cooperative-browser-", f"{NAME}-", 1) for name in EXPORT_NAMES]
+        if NAME == MAIL_NAME:
+            names.extend(f"{MAIL_NAME}-control-{node}.json" for node in MAIL_CONTROL_RELAYS)
+            names.extend(("agent-jobs-selection.json", f"{MAIL_NAME}-route-coverage.json",
+                          f"{MAIL_NAME}-route-sampler-failure.json"))
+        print("\n".join(names))
     elif len(args) == 2 and args[0] == "await-inventory":
         await_inventory(Path(args[1]))
     elif len(args) == 2 and args[0] == "provision":
         provision(Path(args[1]))
-    elif len(args) == 3 and args[0] == "observe":
+    elif NAME == MAIL_NAME and len(args) == 5 and args[0] == "observe":
+        observe(Path(args[1]), int(args[2]), (Path(args[3]), int(args[4])))
+    elif NAME != MAIL_NAME and len(args) == 3 and args[0] == "observe":
         observe(Path(args[1]), int(args[2]))
     elif len(args) == 6 and args[0] == "diagnostic":
         diagnostic(Path(args[1]), int(args[2]), int(args[3]), int(args[4]), int(args[5]))
+    elif NAME == MAIL_NAME and len(args) == 4 + len(MAIL_RELAYS) and args[0] == "route-diagnostic":
+        mail_route_diagnostic(Path(args[1]), int(args[2]), int(args[3]), tuple(map(int, args[4:])))
     elif len(args) == 3 and args[0] == "collect":
         collect(Path(args[1]), args[2])
     elif len(args) == 3 and args[0] == "evidence":

@@ -30,11 +30,11 @@ def bounded_selector(source, start, stop):
     selector = start + body
     condition = r'\[ "\$\{agent_[a-z_]+:-no\}" = yes \]'
     allowed = re.compile(
-        r'set --(?: "\$(?:@|jobs_root)"| [a-z0-9.-]+)*'
+        r'set --(?: "\$(?:@|jobs_root|jobs_key_[ab])"| [a-z0-9.-]+)*'
         r'|if ' + condition + r'(?: \|\| ' + condition + r')*; then'
         r'|fi|jobs_prepare_command=prepare(?:-code-proposal)?')
     if len(selector) > 4096 or any(not allowed.fullmatch(line.strip())
-                                  for line in selector.splitlines()):
+                                  for line in selector.strip().splitlines()):
         raise AssertionError("argument selector contains non-selection commands")
     subprocess.run(["sh", "-n"], input=selector, text=True, timeout=3, check=True)
     return selector
@@ -79,9 +79,13 @@ def fixture():
     return value
 
 
-def discovered_fixture():
+def discovered_fixture(client="browser"):
     check = runpy.run_path(str(HERE / "agent-cooperative-browser.py"))
-    check["select_trial"]("discovered-360m")
+    if client == "mail":
+        with mock.patch("builtins.print"):
+            check["main"](["--client", "mail", "export-names"])
+    else:
+        check["select_trial"]("discovered-360m")
     value = fixture()
     fields, profile = check["trial_fields"](), check["selected_model"]()
     for item in (value, value["input"], value["result"]):
@@ -485,6 +489,123 @@ benchmark_select_route() { printf 'connect\n'; }
 
 
 class CooperativeBrowserProof(unittest.TestCase):
+    def test_mail_evidence_binds_native_answer_source_providers_and_cleanup(self):
+        check, value = discovered_fixture(client="mail")
+        path, peers = value["path"], value["peers"]
+        sampler = check["mail_route_sampler"]()
+        initial = path["selected_route"]
+        initial.update(exact_selected_exit=peers["exit"],
+                       exact_selected_relays=[leg["relay_peer_id"] for leg in initial["paths"]])
+        for leg, slot in zip(initial["paths"], initial["benchmark_slots"], strict=True):
+            leg["state"] = 1
+            slot["path_id"] = leg["path_id"]
+        final = copy.deepcopy(initial)
+        final["route_context_id"] = "c" * 32
+        final["exact_selected_relays"][1] = peers["relay2"]
+        final["benchmark_slots"][1].update(relay_node="relay2", relay_peer_id=peers["relay2"])
+        final["paths"][1]["relay_peer_id"] = peers["relay2"]
+        for leg in final["paths"]:
+            leg["route_context_id"] = final["route_context_id"]
+        path.update(initial_route=initial, selected_route=final)
+        path["privacy"]["relay2"].update(client_leg_wireguard_data_datagrams=21, exit_leg_wireguard_data_datagrams=21)
+        policy = check["mail_route_policy"](peers)
+        coverage = sampler["Coverage"](10, policy)
+        events = b"9\tlevel=1\tevent=TEST\tsession=\tpath=-\n"
+        coverage.add(events)
+        for index, (selection, broker) in enumerate(((initial, "relay2"), (final, "relay1"))):
+            raw = "".join(f"context={leg['route_context_id']} path={leg['path_id']} relay={leg['relay_peer_id']} "
+                          f"exit={leg['exit_peer_id']} state=1 rtt_us=0 bytes=0\n" for leg in selection["paths"]).encode()
+            coverage.route(raw, json.dumps({"control_relay_peer_id": peers[broker]}).encode(), raw)
+            for stamp in range(11 + 3 * index, 14 + 3 * index):
+                events += (f"{stamp}\tlevel=1\tevent=MPTCP_EXIT_FLOW_COMPLETED\tsession="
+                           f"{selection['route_context_id']}\tpath=-\n").encode()
+            coverage.add(events)
+        path["route_coverage"] = dict(version=1, gates=coverage.report(True), final_context_id=coverage.current_context,
+            milestones_ms={name: i for i, name in enumerate(check["MAIL_ROUTE_MILESTONES"])})
+        provider_fixture = BASE["BASE"]["fixture"]
+        captures = {node: provider_fixture(control_node=node)["cases"]["complete"]["control"]
+                    for node in ("relay0", "relay1", "relay2")}
+        inactive = captures["relay0"]
+        inactive["observed_frames"] = 0
+        for stats in inactive["interface_statistics"].values():
+            stats.update(observed_frames=0, packet_socket_packets=0)
+        for stats in inactive["content_control_packets"].values():
+            stats.update(inbound=0, outbound=0)
+        value["path"]["control_candidates"] = captures
+        result = value["result"]
+        pins = check["mail_pins"]()
+        xpi = "a" * 64
+        value["provision"] = dict(pins, xpi_sha256=xpi)
+        del value["cleanup"]["browser_root_removed"]
+        value["cleanup"]["mail_root_removed"] = True
+        fields = ("source_manifest_id", "package_count", "total_parts", "synthesis_levels",
+                  "provider_keys", "execution_complete")
+        value["panel"] = dict(broker="core-public-service", real_peer_execution=False, passed=True,
+            native_answer=True, native_cancel=True, profile_removed=True, cleanup_confirmed=True,
+            no_unapproved_connection=False, first_task_id="1" * 32, cancel_task_id="2" * 32,
+            xpi_sha256=xpi, question_sha256=check["sha"](check["QUESTION"].encode()),
+            context_sha256=result["source_sha256"], answer_sha256=result["output_sha256"],
+            synthesis_levels=result["synthesis_levels"], contributing_peers=2,
+            first_result=dict({name: result[name] for name in fields},
+                selected_provider_keys=list(reversed(result["provider_keys"])), joining="hierarchical_peer_synthesis"))
+        check["check_evidence"](value, REVISION)
+        for mutation in (
+            lambda v: v["panel"].update(broker="synthetic-public-wire-fixture"),
+            lambda v: v["panel"].update(answer_sha256="b" * 64),
+            lambda v: v["panel"].update(cancel_task_id=v["panel"]["first_task_id"]),
+            lambda v: v["panel"].update(private_data="message fixture"),
+            lambda v: v["panel"]["first_result"].update(selected_provider_keys=["c" * 64, "d" * 64]),
+            lambda v: v["provision"].update(revision="3" * 40),
+            lambda v: v["observation"].update(observed_workers_ended=False),
+            lambda v: v.update(scenario="agent-cooperative-browser-discovered"),
+            lambda v: v["result"]["refinement"].update(exact_frontier_verified=False),
+            lambda v: v["path"]["control_candidates"].pop("relay0"),
+            lambda v: v["path"]["control_candidates"]["relay0"].update(packet_socket_drops=1),
+            lambda v: v["path"]["control_candidates"]["relay1"].update(unexpected_provider_application_packets=1),
+            lambda v: v["path"]["control_candidates"]["relay1"].update(
+                content_control_pairs=v["path"]["control_candidates"]["relay2"]["content_control_pairs"]),
+            lambda v: v["path"]["control_candidates"]["relay2"].update(truncated=True),
+            lambda v: v["path"]["selected_route"].update(route_context_id="b" * 32),
+            lambda v: v["path"]["initial_route"].update(route_context_id="b" * 32),
+            lambda v: v["path"]["privacy"]["relay2"].update(exit_leg_wireguard_data_datagrams=0),
+            lambda v: v["path"]["route_coverage"]["milestones_ms"].update(result_received=20),
+            lambda v: v["path"]["route_coverage"].update(final_context_id=v["layout"]["route_context_id"]),
+            lambda v: v["path"]["route_coverage"]["gates"]["exit_flow_contexts"][1].update(route_context_id="b" * 32),
+            lambda v: v["path"]["route_coverage"]["gates"].update(exit_log_overlap_verified=False),
+        ):
+            bad = copy.deepcopy(value)
+            mutation(bad)
+            with self.assertRaises(ValueError):
+                check["check_evidence"](bad, REVISION)
+        with self.assertRaises(ValueError):
+            check["check_evidence"](fixture(), REVISION)
+
+    def test_mail_control_underlay_connects_both_suppliers_with_filters_installed_before_link_up(self):
+        shell = (
+            "set -eu\nR0=relay0 R1=relay1 R2=relay2 R4=relay4 R5=relay5\n"
+            '. "$1/content-provider-smoke.sh"\n. "$1/agent-cooperative-browser.sh"\n'
+            'ip() { printf \'ip %s\\n\' "$*"; }\n'
+            'content_provider_filter_link() { printf \'filter %s\\n\' "$*"; }\n'
+            "agent_cooperative_mail_control_underlay\n"
+        )
+        proc = subprocess.run(["sh", "-c", shell, "test", str(HERE.resolve())],
+                              capture_output=True, text=True, timeout=3, check=True)
+        lines = proc.stdout.splitlines()
+        links = [line.split() for line in lines if "link add" in line]
+        self.assertEqual(len(links), 6)
+        self.assertEqual({(link[2], link[-1]) for link in links},
+                         {(relay, peer) for relay in ("relay0", "relay1", "relay2") for peer in ("relay4", "relay5")})
+        self.assertEqual(len({link[-3] for link in links}), 6)
+        for _, _, relay, _, _, left, _, _, _, _, right, _, peer in links:
+            for node, link in ((relay, left), (peer, right)):
+                up = lines.index(f"ip -n {node} link set {link} up")
+                filters = [index for index, line in enumerate(lines) if line.startswith(f"filter {node} ")
+                           and line.split()[3] == link]
+                self.assertEqual(len(filters), 1)
+                self.assertLess(filters[0], up)
+                self.assertTrue(any(f" dev {link} src " in line and line.startswith(f"ip -n {node} route add ")
+                                    for line in lines[up + 1:]))
+
     def test_discovered_synthesis_requires_exact_nondefault_serialized_profile(self):
         # DerivedDataset serializes Smol360 explicitly; omission belongs only to
         # the historical 135M schema. Keep exact equality, not a subset check.
@@ -722,8 +843,7 @@ class CooperativeBrowserProof(unittest.TestCase):
 
     def test_discovered_selector_is_explicit_and_service_argv_has_no_fixed_peers(self):
         source = (HERE / "agent-cooperative-browser.sh").read_text()
-        selected = source.split('    set -- --model-profile', 1)[1].split('    PHASE=agent-cooperative-browser-service', 1)[0]
-        selector = 'set -- --model-profile' + selected
+        selector = bounded_selector(source, '\n    set -- --model-profile', '    PHASE=$cooperative_proof_name-service')
         for flag, expected in (("no", ["--model-profile", "smollm2-135m-v1", "--provider-key", "peer-a", "--provider-key", "peer-b"]),
                                ("yes", ["--model-profile", "smollm2-360m-v1", "--discover-peers", "--refine-incomplete", "--refinement-levels", "4"])):
             inert = 'jobs_key_a=peer-a\njobs_key_b=peer-b\nagent_cooperative_browser_discovered="$1"\n' + selector + '\nprintf "%s\\0" "$@"\n'
@@ -744,9 +864,9 @@ class CooperativeBrowserProof(unittest.TestCase):
         broker_body = shell.split('agent_jobs_broker() {', 1)[1].split('\n}\n', 1)[0]
         broker = bounded_selector(broker_body, '    set --\n',
                                   '    if [ "${agent_policy_assessment:-no}" = yes ]; then')
-        for scenario in ("agent-cooperative-browser", "agent-cooperative-browser-discovered",
+        for scenario in ("agent-cooperative-browser", "agent-cooperative-browser-discovered", "agent-cooperative-mail",
                          "agent-cooperative-code", "agent-cooperative-code-proposal"):
-            discovered = scenario == "agent-cooperative-browser-discovered"
+            discovered = scenario in ("agent-cooperative-browser-discovered", "agent-cooperative-mail")
             proposal = scenario == "agent-cooperative-code-proposal"
             initial = ('jobs_root=/fixture/jobs\nagent_cooperative_browser_discovered="$1"\n'
                        'agent_cooperative_code_proposal="$2"\n')
@@ -1004,6 +1124,58 @@ class CooperativeBrowserProof(unittest.TestCase):
             self.assertTrue(set(cases) <= CHECK['DISCOVERY_FAILURE_EVENT_CODES'])
             self.assertTrue(CHECK['DISCOVERY_FAILURE_EVENT_CODES'].isdisjoint(CHECK['RPC_EVENT_CODES']))
             self.assertTrue(CHECK['PROVIDER_LIFECYCLE_EVENT_CODES'].isdisjoint(CHECK['DISCOVERY_FAILURE_EVENT_CODES']))
+
+    def test_mail_relay_diagnostic_distinguishes_control_and_retained_exact_outcomes(self):
+        project = CHECK["mail_route_diagnostic"]
+        nodes = CHECK["MAIL_RELAYS"]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            peers = {node: f"PRIVATE_PEER_{node}" for node in nodes}
+            status_path = root / "agent-cooperative-mail-current-control.private"
+            (root / "a01-expected-peers.json").write_text(json.dumps(peers))
+            (root / "agent-jobs-layout.json").write_text(json.dumps({"control_relay_peer_id": peers["relay0"]}))
+            status_path.write_text(json.dumps({"control_relay_peer_id": peers["relay1"]}))
+
+            def event(stamp, code):
+                return f'{stamp}\tlevel=1\tevent={code}\tsession={"a" * 64}\tpath=2\n'
+
+            for relay, records in (
+                ("relay0", event(99, "CONTENT_EXACT_OFFER_ABSENT") + event(101, "CONTENT_EXACT_LOOKUP_DEADLINE")),
+                ("relay1", event(102, "CONTENT_EXACT_OFFER_ABSENT") + event(103, "PRIVATE_UNKNOWN_CODE")),
+                ("relay2", event(104, "CONTENT_EXACT_RPC_IO_FAILED")),
+            ):
+                path = root / f"agent-cooperative-mail-{relay}-events.private"
+                path.write_text(records)
+                path.chmod(0o600)
+            jobs = dict(CHECK["JOBS"], guest_work=lambda _work: None)
+            with mock.patch.dict(project.__globals__, JOBS=jobs):
+                project(root, 100, 0, (0, 0, 124, 0, 0, 0))
+            report = (root / "agent-cooperative-mail-route-diagnostic.json").read_text()
+            value = json.loads(report)
+            self.assertEqual(value["control_at_collection"], dict(
+                state="observed", initial_relay="relay0", current_relay="relay1", initial_control_matches_current=False))
+            self.assertEqual(tuple(value["relays"]), nodes)
+            first = value["relays"]["relay0"]
+            second = value["relays"]["relay1"]
+            self.assertTrue(first["window_covers_baseline"])
+            self.assertEqual(first["exact_lookup_counts"]["CONTENT_EXACT_OFFER_ABSENT"], 0)
+            self.assertEqual(first["exact_lookup_counts"]["CONTENT_EXACT_LOOKUP_DEADLINE"], 1)
+            self.assertFalse(second["window_covers_baseline"])
+            self.assertEqual(second["exact_lookup_counts"]["CONTENT_EXACT_OFFER_ABSENT"], 1)
+            self.assertEqual(value["relays"]["relay2"], dict(state="query_failed"))
+            self.assertEqual(value["relays"]["relay3"], dict(state="absent"))
+            self.assertNotIn("PRIVATE", report)
+            self.assertNotIn("a" * 64, report)
+            read_control = CHECK["closed_mail_control"]
+            for peer, state in ((peers["relay0"], "observed"), ("PRIVATE_UNKNOWN_PEER", "outside_fixture"),
+                                ("", "no_current_control"), (None, "invalid")):
+                status_path.write_text(json.dumps({"control_relay_peer_id": peer}))
+                control = read_control(root, 0)
+                self.assertEqual(control["state"], state)
+                if state == "observed":
+                    self.assertIs(control["initial_control_matches_current"], True)
+                self.assertNotIn("PRIVATE", json.dumps(control))
+            self.assertEqual(read_control(root, 124), dict(state="query_failed", initial_relay="relay0"))
 
     def test_coordinator_diagnostic_retains_only_closed_stage_and_cleanup_facts(self):
         value = dict(version=1, phase='tokenization', execution_ok=False,
@@ -1325,7 +1497,7 @@ agent_jobs_cgroup_empty() { return 0; }
 
     def test_preview_and_inner_driver_are_nonmutating_and_syntactically_valid(self):
         for name in ("run-alpha-topology-vm.sh", "kvm-alpha-topology.sh"):
-            for scenario in ("agent-cooperative-browser", "agent-cooperative-browser-discovered"):
+            for scenario in ("agent-cooperative-browser", "agent-cooperative-browser-discovered", "agent-cooperative-mail"):
                 result = subprocess.run(["sh", str(HERE / name), "--preview", "--scenario", scenario],
                                         capture_output=True, text=True, timeout=5, check=True)
                 self.assertIn("PREVIEW ONLY", result.stdout)
@@ -1343,10 +1515,10 @@ agent_jobs_cgroup_empty() { return 0; }
         gate = re.sub(r'^elif ', 'if ', gate, count=1)
         condition = r'\[ "\$scenario" = [a-z-]+ \]'
         self.assertRegex(gate, r'^if ' + condition + r'(?: \|\| ' + condition + r')*; then$')
-        cohorts = {"agent-cooperative-browser", "agent-cooperative-browser-discovered",
+        cohorts = {"agent-cooperative-browser", "agent-cooperative-browser-discovered", "agent-cooperative-mail",
                    "agent-cooperative-code", "agent-cooperative-code-proposal"}
         selected_cohorts = re.findall(r'= ([a-z-]+) \]', gate)
-        self.assertEqual(len(selected_cohorts), 4)
+        self.assertEqual(len(selected_cohorts), len(cohorts))
         self.assertEqual(set(selected_cohorts), cohorts)
         for scenario in sorted(cohorts) + ["protected-quote", "transaction-abci", "agent-public-document", "agent-jobs", "unknown", ""]:
             script = 'set -eu\nscenario=$1\n' + gate + '\n printf selected\nelse\n printf rejected\nfi\n'
@@ -1355,9 +1527,10 @@ agent_jobs_cgroup_empty() { return 0; }
             self.assertEqual(result.stdout, "selected" if scenario in cohorts else "rejected")
         self.assertIn('"tests/integration/$scenario.py" export-names', selected_export)
         self.assertIn('agent-cooperative-browser.py --trial discovered-360m', selected_export)
+        self.assertIn('agent-cooperative-browser.py --client mail', selected_export)
         self.assertIn("libgtk-3-0t64", driver)
         selector = runpy.run_path(str(HERE / "test-cooperative-code-vm-contract.py"))["selected_topology_argv"]
-        for scenario in ("agent-cooperative-browser", "agent-cooperative-browser-discovered"):
+        for scenario in ("agent-cooperative-browser", "agent-cooperative-browser-discovered", "agent-cooperative-mail"):
             argv = selector(scenario)
             self.assertEqual(argv[argv.index("--scenario") + 1], scenario)
             self.assertNotIn("--code-bundle", argv)

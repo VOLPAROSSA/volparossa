@@ -37,6 +37,7 @@ agent_public_task=no
 agent_public_document=no
 agent_cooperative_browser=no
 agent_cooperative_browser_discovered=no
+agent_cooperative_mail=no
 agent_cooperative_code=no
 agent_cooperative_code_proposal=no
 agent_public_collection=no
@@ -136,6 +137,15 @@ print_plan() {
             '  join the native tool result to observed workers and the unique retained source manifest;' \
             '  export closed structural receipts; stop owned units and remove runtime, models and task state;' \
             '  no private peer confidentiality, real model planning, live cancellation or coding-quality claim.'
+        return
+    fi
+    if [ "$agent_cooperative_mail" = yes ]; then
+        printf '%s\n' \
+            'VOLPAROSSA cooperative Mail proof plan:' \
+            '  stage pinned Thunderbird and the public AI add-on in the disposable guest;' \
+            '  discover two compatible 360M peers and refine incomplete public fragments within fixed bounds;' \
+            '  prove explicit consent, real fragment and synthesis peers, and scoped live cancellation;' \
+            '  join the native answer to signed peer receipts and verify owned-state cleanup.'
         return
     fi
     if [ "$agent_cooperative_browser" = yes ]; then
@@ -829,6 +839,7 @@ while [ "$#" -gt 0 ]; do
             agent_public_document=no
             agent_cooperative_browser=no
             agent_cooperative_browser_discovered=no
+            agent_cooperative_mail=no
             agent_cooperative_code=no
             agent_cooperative_code_proposal=no
             agent_public_collection=no
@@ -851,6 +862,7 @@ while [ "$#" -gt 0 ]; do
                 agent-cooperative-code-proposal) scenario=agent-jobs; agent_cooperative_code=yes; agent_cooperative_code_proposal=yes; wifi_link=no; uplink_link=no ;;
                 agent-cooperative-browser) scenario=agent-jobs; agent_cooperative_browser=yes; wifi_link=no; uplink_link=no ;;
                 agent-cooperative-browser-discovered) scenario=agent-jobs; agent_cooperative_browser=yes; agent_cooperative_browser_discovered=yes; wifi_link=no; uplink_link=no ;;
+                agent-cooperative-mail) scenario=agent-jobs; agent_cooperative_browser=yes; agent_cooperative_browser_discovered=yes; agent_cooperative_mail=yes; wifi_link=no; uplink_link=no ;;
                 signal-backup) scenario=content-custody; signal_backup=yes; wifi_link=no; uplink_link=no ;;
                 paired-mail-peers) scenario=content-mailbox; paired_mail_peers=yes; wifi_link=no; uplink_link=no ;;
                 paired-mail) scenario=content-mailbox; paired_mail=yes; wifi_link=no; uplink_link=no ;;
@@ -1327,6 +1339,10 @@ if [ "$agent_cooperative_browser" = yes ]; then
             && [ ! -L "$source_directory/tests/integration/$cooperative_fixture" ] || exit 69
     done
 fi
+if [ "$agent_cooperative_mail" = yes ]; then
+    cooperative_pin=$source_directory/tests/integration/agent-cooperative-mail-pins.json
+    [ -f "$cooperative_pin" ] && [ ! -L "$cooperative_pin" ] || exit 69
+fi
 if [ "$agent_cooperative_code" = yes ]; then
     for code_fixture in agent-cooperative-code.py agent-cooperative-code.sh agent-cooperative-browser.py \
         agent-private-conversation-pins.json; do
@@ -1646,6 +1662,9 @@ CLIENT_OBSERVER_PID=
 EXIT_OBSERVER_PID=
 PRIVACY_CLIENT_PID=
 PROVIDER_CONTROL_PID=
+MAIL_CONTROL_RELAY0_PID=
+MAIL_CONTROL_RELAY1_PID=
+MAIL_CONTROL_RELAY2_PID=
 CONSUMER_CONTROL_0_PID=
 CONSUMER_CONTROL_1_PID=
 CONSUMER_CONTROL_2_PID=
@@ -2308,7 +2327,8 @@ cleanup() {
     fi
     for observer_pid in "$PRIVACY_CLIENT_PID" "$PRIVACY_RELAY0_PID" "$PRIVACY_RELAY1_PID" \
         "$PRIVACY_RELAY2_PID" "$PRIVACY_EXIT_PID" "$PROVIDER_CONTROL_PID" \
-        "$CONSUMER_CONTROL_0_PID" "$CONSUMER_CONTROL_1_PID" "$CONSUMER_CONTROL_2_PID"; do
+        "$CONSUMER_CONTROL_0_PID" "$CONSUMER_CONTROL_1_PID" "$CONSUMER_CONTROL_2_PID" \
+        "$MAIL_CONTROL_RELAY0_PID" "$MAIL_CONTROL_RELAY1_PID" "$MAIL_CONTROL_RELAY2_PID"; do
         [ -z "$observer_pid" ] || kill -TERM "$observer_pid" 2>/dev/null || true
     done
     if [ -n "$HTTP3_SERVER_PID" ]; then
@@ -2330,7 +2350,8 @@ cleanup() {
     done
     for observer_pid in "$PRIVACY_CLIENT_PID" "$PRIVACY_RELAY0_PID" "$PRIVACY_RELAY1_PID" \
         "$PRIVACY_RELAY2_PID" "$PRIVACY_EXIT_PID" "$PROVIDER_CONTROL_PID" \
-        "$CONSUMER_CONTROL_0_PID" "$CONSUMER_CONTROL_1_PID" "$CONSUMER_CONTROL_2_PID"; do
+        "$CONSUMER_CONTROL_0_PID" "$CONSUMER_CONTROL_1_PID" "$CONSUMER_CONTROL_2_PID" \
+        "$MAIL_CONTROL_RELAY0_PID" "$MAIL_CONTROL_RELAY1_PID" "$MAIL_CONTROL_RELAY2_PID"; do
         [ -z "$observer_pid" ] || wait "$observer_pid" 2>/dev/null || true
     done
     if [ -n "$DESTINATION_PID" ]; then
@@ -3570,6 +3591,8 @@ if [ "$scenario" = dns-cache ]; then
 elif [ "$paired_mail_peers" = yes ]; then
     for cr_index in 0 1 2; do content_replication_client_link "$cr_index"; done
     content_replication_client_filters
+elif [ "$agent_cooperative_mail" = yes ]; then
+    agent_cooperative_mail_control_underlay || fail JOBS_CONTROL_UNDERLAY_UNAVAILABLE
 elif [ "$scenario" = content-replication ] || [ "$scenario" = content-repair ] || [ "$agent_train_loop" = yes ] || [ "$agent_active_recovery" = yes ] || [ "$agent_adapter_aggregation" = yes ] || [ "$agent_autonomous_aggregation" = yes ]; then
     content_replication_extend_network
 elif [ "$scenario" = mixed-link ]; then
@@ -3758,6 +3781,15 @@ write_config() {
     elif [ "${paired_mail_peers:-no}" = yes ]; then
         content_replication_configure_node
     fi
+    if [ "$agent_cooperative_mail" = yes ]; then
+        case $node in
+            relay4|relay5)
+                bootstrap_one="/ip4/42.158.0.1/udp/41000/quic-v1/p2p/$R0_PEER"
+                bootstrap_two="/ip4/44.160.1.1/udp/41000/quic-v1/p2p/$R1_PEER"
+                bootstrap_three="/ip4/45.161.2.1/udp/41000/quic-v1/p2p/$R2_PEER"
+                ;;
+        esac
+    fi
     if [ "$agent_train_loop" = yes ] && [ "$node" = relay3 ]; then
         # R3 later consumes through real relay paths and contributes through its existing
         # provider-c endpoint. Client remains the separate final named-import consumer.
@@ -3847,6 +3879,9 @@ write_config() {
         # advertisement. The native authorization chain binds this value to both service ledgers.
         printf 'routing:\n  client_minimum_upload_mbps: 8\n'
         printf '  client_minimum_download_mbps: 8\n'
+        if [ "$node" = client ] && [ "$agent_cooperative_mail" = yes ]; then
+            printf '  context_ttl_seconds: 900\n'
+        fi
         if [ "$scenario" = dns-cache ]; then
             # C05 deliberately uses its owned synthetic DNSSEC TCP/53 upstream. Keep
             # that existing backend explicit; native/private DNS has separate proofs.

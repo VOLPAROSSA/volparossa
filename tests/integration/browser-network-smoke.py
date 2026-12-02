@@ -53,7 +53,7 @@ ROUTE_ERRORS = frozenset(("Busy", "InvalidProfile", "PreselectionUnavailable", "
     "NativeTransportIdentityUnavailable", "RouteAdmissionUnavailable", "MptcpExitListenerSignalUnavailable",
     "TransportRuntimeUnavailable", "UdpExitSessionSignalUnavailable", "UdpIngressUnavailable"))
 PRESELECTION_ERRORS = frozenset(("Busy", "Closed", "Timeout", "InvalidParameters", "NoEligiblePaths",
-    "Unavailable", "Invalidated", "Transport"))
+    "AwaitingPublication", "Unavailable", "Invalidated", "Transport"))
 GATEWAY_CODES = {
     "preselection": PRESELECTION_ERRORS,
     "attachment_route": ROUTE_ERRORS | {"preparing", "ready", "timeout", "revoked", "shutdown"},
@@ -371,7 +371,8 @@ def seed(root, run_id, *, native_tabs=False):
     # Test trust exists only in the disposable browser profile; never disable TLS verification.
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
         "-subj", "/CN=VOLPAROSSA disposable browser test CA", "-keyout", str(root / "ca.key"),
-        "-out", str(root / "ca.pem"), "-addext", "basicConstraints=critical,CA:TRUE"],
+        "-out", str(root / "ca.pem"), "-addext", "basicConstraints=critical,CA:TRUE",
+        "-addext", "keyUsage=critical,keyCertSign"],
         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
     subprocess.run(["openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", f"/CN={HOST}",
         "-keyout", str(root / "origin.key"), "-out", str(root / "origin.csr")],

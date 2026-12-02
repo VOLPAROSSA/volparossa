@@ -80,6 +80,7 @@ on:
           - agent-public-document
           - agent-cooperative-browser
           - agent-cooperative-browser-discovered
+          - agent-cooperative-mail
           - agent-public-collection
           - agent-public-network-sources
           - agent-task-graph
@@ -169,7 +170,7 @@ jobs:
           "agent-jobs", "agent-jobs-loss", "agent-jobs-follow", "agent-jobs-peer-recovery",
           "agent-jobs-ready-queue", "agent-jobs-package-queue", "agent-public-task",
           "agent-public-document", "agent-cooperative-browser",
-          "agent-cooperative-browser-discovered", "agent-public-collection",
+          "agent-cooperative-browser-discovered", "agent-cooperative-mail", "agent-public-collection",
           "agent-public-network-sources", "agent-task-graph", "agent-ready-dag",
           "agent-model-planning", "agent-model-task-graph", "agent-successor-serving",
           "agent-active-recovery", "agent-adapter-aggregation", "agent-autonomous-aggregation",
@@ -1530,15 +1531,19 @@ jobs:
           test "$(sha256sum "$VOLPAROSSA_ALPHA_OUTPUT/host-state-after.json" | cut -d" " -f1)" = \
             "$(jq -r '.host_state.after_sha256' "$report")"
 
-      - name: Require real cooperative browser consent and hierarchical peer execution
-        if: always() && env.VOLPAROSSA_ALPHA_SCENARIO == 'agent-cooperative-browser'
+      - name: Require native application consent and hierarchical peer execution
+        if: always() && contains(fromJSON('["agent-cooperative-browser","agent-cooperative-mail"]'), env.VOLPAROSSA_ALPHA_SCENARIO)
         env:
           TOPOLOGY_EXIT_CODE: ${{ steps.topology.outputs.exit_code }}
         run: |
           set -euo pipefail
           test "$TOPOLOGY_EXIT_CODE" = 0
-          report="$VOLPAROSSA_ALPHA_OUTPUT/agent-cooperative-browser-smoke.json"
-          python3 -B tests/integration/agent-cooperative-browser.py report "$report" "$GITHUB_SHA"
+          report="$VOLPAROSSA_ALPHA_OUTPUT/$VOLPAROSSA_ALPHA_SCENARIO-smoke.json"
+          options=()
+          if test "$VOLPAROSSA_ALPHA_SCENARIO" = agent-cooperative-mail; then
+            options=(--client mail)
+          fi
+          python3 -B tests/integration/agent-cooperative-browser.py "${options[@]}" report "$report" "$GITHUB_SHA"
           test "$(sha256sum "$VOLPAROSSA_ALPHA_OUTPUT/host-state-before.json" | cut -d" " -f1)" = \
             "$(jq -r '.host_state.before_sha256' "$report")"
           test "$(sha256sum "$VOLPAROSSA_ALPHA_OUTPUT/host-state-after.json" | cut -d" " -f1)" = \
