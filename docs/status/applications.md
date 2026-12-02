@@ -2,6 +2,37 @@
 
 For the current checkpoints and open work, see the [implementation status](../IMPLEMENTATION_STATUS.md).
 
+## Mail Linux and public AI
+
+- The published paired-mail Linux alpha is Mail `c6208eb9`. Native Thunderbird
+  157.0 delivered original MIME into an owner Stalwart Inbox. Two providers
+  acknowledged import and automatic pickup reconnected. Core `e5daf201`
+  independently verified the protected 90,139-byte delivery while the sender
+  and recipient took turns offline. Both acknowledgements matched and the next
+  fetch was empty. [Release native trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/46917664010)
+  · [Routed delivery receipts](https://github.com/VOLPAROSSA/volparossa-mail/tree/bd8aa04a29bc250284da0ba2d6fe5883cd8d60de/docs/evidence)
+- The native owner trial at Mail `b8d92ed8` delivered a 922-byte ordinary SMTP
+  message through loopback Stalwart with the paired add-on installed and
+  observed no paired delivery for that message. The same run exercised
+  mailbox restart, owner IMAPS and paired custody. An owner-operated Postfix
+  gateway is documented. Public MX, STARTTLS and gateway queue recovery need
+  deployment evidence. [Native owner trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/46936794225)
+  · [Gateway boundary](https://github.com/VOLPAROSSA/volparossa-mail/blob/bed86279384892f275f61a8e61d6582d40d27f3e/docs/external-smtp.md)
+- The separate public AI archive at Mail `2f9ad39b` was extracted and installed
+  in Thunderbird. Its trial verified consent, a rendered answer, cancellation
+  and profile cleanup with a synthetic broker. The artifact and both local
+  packages had SHA-256 `f3f3c74bc895ea4b00b6c7040bb7bcdf60003b0909fa1938a8f8ad4351de1db4`.
+  The package uses an owner-selected Core socket and explicitly approved public
+  text. [Native installation trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/46939219557)
+  · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/43)
+- On Core `1518e5bb` with Mail `fc781050`, two real peers completed 21 signed
+  jobs and two synthesis levels. Thunderbird displayed the independently
+  verified answer, then cancelled a second task while two workers were active.
+  The workers and owned state were removed. The topology reported
+  `CUSTODY_ROUTE_CHANGED` after the panel finished and route acceptance remains
+  open. [Native peer trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/46933622165)
+  · [Core proof and follow-up run](https://github.com/VOLPAROSSA/volparossa/pull/494)
+
 ## Development branches — 18 November 2026
 
 The central build follows the [owner’s development mandate](../development/GOAL.md#autonoom-onderhoud-en-updates).
