@@ -978,7 +978,7 @@ local RustSec checkout. It prints that checkout's exact commit.
 
 The GPL-3.0-only harness under `third_party/rust/backport-regressions` has a
 Rust-1.85-targeted lockfile (SHA-256
-`965c606acf0c93d9a9d6b8415b3ae503185e8b3ec7eecf3d6251c9047cd14659`)
+`417cc34e97eeb942fcf1daa38570d6e4839f1ca20dde5c5d0191c516a513be32`)
 and executes the dependency-security regressions offline. Its Hickory feature calls the same
 private NSEC3 validator through a doc-hidden adapter; that feature is absent
 from and forbidden in the production dependency graph. Its bounded Yamux raw

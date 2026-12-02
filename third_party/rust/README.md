@@ -229,7 +229,9 @@ The standalone fuzz graph does not depend on the UDP resolver and still
 forbids both DNSSEC backends and the regression adapter.
 
 The isolated harness has its own Rust-1.85-targeted `Cargo.lock` with SHA-256
-`965c606acf0c93d9a9d6b8415b3ae503185e8b3ec7eecf3d6251c9047cd14659`.
+`417cc34e97eeb942fcf1daa38570d6e4839f1ca20dde5c5d0191c516a513be32`.
+The harness, workspace and fuzz locks use `pin-project-lite` 0.2.19, which
+fixes the upstream defect that caused 0.2.17 to be yanked.
 It tests compression, NSEC3, RFC 2822 parsing, resolver validation and CNAME
 scope, plus two bounded Yamux cases, without network access:
 
