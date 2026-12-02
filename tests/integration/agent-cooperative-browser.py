@@ -129,6 +129,9 @@ MAIL_RELAYS = MAIL_CONTROL_RELAYS + ("relay3", "relay4", "relay5")
 MAIL_PROTECTED_FLOW_MINIMUM = 6
 MAIL_ROUTE_MILESTONES = ("consent_authorized", "result_received", "result_verified",
                          "cancel_authorized", "workers_ended", "capture_complete")
+MAIL_WORKER_STAGES = ("initial", "refinement", "synthesis")
+MAIL_WORKER_LIMIT = 128
+MAIL_WORKER_LIMIT_MS = 600_000
 EXACT_LOOKUP_EVENT_CODES = frozenset((
     "CONTENT_EXACT_LOOKUP_STARTED", "CONTENT_EXACT_LOOKUP_FINISHED",
     "CONTENT_EXACT_ADMISSION_TARGET_ROLE", "CONTENT_EXACT_ADMISSION_QUEUE_FULL",
@@ -1365,6 +1368,50 @@ def checked_frontier(document, source, enrollment, plan, result, reports):
     return summary
 
 
+def mail_worker_runtime(document: Path, reports: dict) -> dict:
+    unavailable = dict(version=1, state="unavailable")
+    if not 1 <= len(reports) <= MAIL_WORKER_LIMIT:
+        return unavailable
+    stages = {stage: dict(jobs=0, total_elapsed_ms=0, longest_elapsed_ms=0, generated_tokens=0)
+              for stage in MAIL_WORKER_STAGES}
+    for row in reports.values():
+        stage = row["path"].relative_to(document).parts[0]
+        if re.fullmatch(r"package-[0-9]{4}", stage):
+            stage = "initial"
+        report = row["report"]
+        elapsed = report.get("elapsed_ms")
+        if stage not in stages or type(elapsed) is not int or not 0 <= elapsed <= MAIL_WORKER_LIMIT_MS:
+            return unavailable
+        stats = stages[stage]
+        stats["jobs"] += 1
+        stats["total_elapsed_ms"] += elapsed
+        stats["longest_elapsed_ms"] = max(stats["longest_elapsed_ms"], elapsed)
+        stats["generated_tokens"] += report["outputs"][0]["generated_tokens"]
+    return dict(version=1, state="available", stages=stages)
+
+
+def check_mail_worker_runtime(value: dict, jobs: int, token_limit: int) -> None:
+    require(type(value) is dict and type(value.get("version")) is int and value["version"] == 1,
+            "invalid Mail worker timing record")
+    if value.get("state") == "unavailable":
+        require(set(value) == {"version", "state"}, "unexpected unavailable Mail timing fields")
+        return
+    require(set(value) == {"version", "state", "stages"} and value["state"] == "available"
+            and type(value["stages"]) is dict and set(value["stages"]) == set(MAIL_WORKER_STAGES)
+            and type(jobs) is int and 1 <= jobs <= MAIL_WORKER_LIMIT, "invalid available Mail timing fields")
+    count = 0
+    for stats in value["stages"].values():
+        require(type(stats) is dict and set(stats) == {"jobs", "total_elapsed_ms", "longest_elapsed_ms", "generated_tokens"}
+                and all(type(item) is int for item in stats.values()), "invalid Mail timing stage fields")
+        size = stats["jobs"]
+        longest = stats["longest_elapsed_ms"]
+        require(0 <= size <= jobs and 0 <= longest <= MAIL_WORKER_LIMIT_MS
+                and longest <= stats["total_elapsed_ms"] <= size * longest
+                and size <= stats["generated_tokens"] <= size * token_limit, "invalid Mail timing stage totals")
+        count += size
+    require(count == jobs, "Mail timing counts do not match retained receipts")
+
+
 def retained_result(document, fixture, layout, observed):
     source = (document / "source.txt").read_bytes()
     require(source == fixture["context"].encode(), "public coordinator source changed")
@@ -1444,6 +1491,7 @@ def retained_result(document, fixture, layout, observed):
         provider_keys=sorted(provider_keys), jobs=len(ids), output_sha256=sha(final["text"].encode()),
         execution_complete=True, answer_complete=result["answer_complete"],
         semantic_completeness_proven=False, exact_native_receipts_verified=True,
+        **(dict(worker_runtime=mail_worker_runtime(document, reports)) if NAME == MAIL_NAME else {}),
         **(dict(selected_provider_keys=selected, model_fingerprint=selected_model()["fingerprint"],
                 refinement=refinement, **trial_fields()) if TRIAL else {}))
 
@@ -1753,6 +1801,8 @@ def check_evidence(value, revision, source_pins=None):
         require(isinstance(xpi_sha256, str) and provision == dict(selected, xpi_sha256=xpi_sha256),
                 "Mail source/runtime provenance changed")
         check_mail_panel(panel, result, provision)
+        if "worker_runtime" in result:
+            check_mail_worker_runtime(result["worker_runtime"], result["jobs"], selected_model()["new_tokens"])
     else:
         selected = pins() if source_pins is None else source_pins
         require(value["provision"] == selected, "browser source/runtime provenance changed")

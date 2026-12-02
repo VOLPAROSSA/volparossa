@@ -489,6 +489,39 @@ benchmark_select_route() { printf 'connect\n'; }
 
 
 class CooperativeBrowserProof(unittest.TestCase):
+    def test_mail_worker_runtime_summarizes_verified_rows_by_stage(self):
+        root = Path("/synthetic/task")
+        reports = {
+            index: dict(path=root / stage / "attempt-0000/receipt-0.json",
+                        report=dict(elapsed_ms=elapsed, outputs=[dict(generated_tokens=tokens,
+                                                                      text="private fixture")]))
+            for index, (stage, elapsed, tokens) in enumerate((
+                ("package-0000", 30, 20), ("refinement/leaf-0001", 40, 35),
+                ("refinement/leaf-0002", 100, 50), ("synthesis/level-01-group-0000", 60, 10)))
+        }
+        summarize = CHECK["mail_worker_runtime"]
+        validate = CHECK["check_mail_worker_runtime"]
+        summary = summarize(root, reports)
+        self.assertEqual(summary, dict(version=1, state="available", stages={
+            "initial": dict(jobs=1, total_elapsed_ms=30, longest_elapsed_ms=30, generated_tokens=20),
+            "refinement": dict(jobs=2, total_elapsed_ms=140, longest_elapsed_ms=100, generated_tokens=85),
+            "synthesis": dict(jobs=1, total_elapsed_ms=60, longest_elapsed_ms=60, generated_tokens=10),
+        }))
+        validate(summary, len(reports), 512)
+        for elapsed in (None, True, -1, 600_001):
+            reports[0]["report"]["elapsed_ms"] = elapsed
+            unavailable = summarize(root, reports)
+            self.assertEqual(unavailable, dict(version=1, state="unavailable"))
+            validate(unavailable, len(reports), 512)
+        with self.assertRaises(ValueError):
+            validate(summary, len(reports) + 1, 512)
+        for mutation in (dict(longest_elapsed_ms=141), dict(generated_tokens=1025),
+                         dict(jobs=True), dict(text="private fixture")):
+            invalid = copy.deepcopy(summary)
+            invalid["stages"]["refinement"].update(mutation)
+            with self.assertRaises(ValueError):
+                validate(invalid, len(reports), 512)
+
     def test_mail_evidence_binds_native_answer_source_providers_and_cleanup(self):
         check, value = discovered_fixture(client="mail")
         path, peers = value["path"], value["peers"]
@@ -549,6 +582,8 @@ class CooperativeBrowserProof(unittest.TestCase):
             first_result=dict({name: result[name] for name in fields},
                 selected_provider_keys=list(reversed(result["provider_keys"])), joining="hierarchical_peer_synthesis"))
         check["check_evidence"](value, REVISION)
+        result["worker_runtime"] = dict(version=1, state="unavailable")
+        check["check_evidence"](value, REVISION)
         for mutation in (
             lambda v: v["panel"].update(broker="synthetic-public-wire-fixture"),
             lambda v: v["panel"].update(answer_sha256="b" * 64),
@@ -559,6 +594,7 @@ class CooperativeBrowserProof(unittest.TestCase):
             lambda v: v["observation"].update(observed_workers_ended=False),
             lambda v: v.update(scenario="agent-cooperative-browser-discovered"),
             lambda v: v["result"]["refinement"].update(exact_frontier_verified=False),
+            lambda v: v["result"]["worker_runtime"].update(private_time_source="raw diagnostic"),
             lambda v: v["path"]["control_candidates"].pop("relay0"),
             lambda v: v["path"]["control_candidates"]["relay0"].update(packet_socket_drops=1),
             lambda v: v["path"]["control_candidates"]["relay1"].update(unexpected_provider_application_packets=1),
