@@ -121,6 +121,29 @@ class ContextSampler(unittest.TestCase):
             invalid = copy.deepcopy(value); mutate(invalid)
             with self.assertRaises(ValueError): M['validate_summary'](invalid, 10, 1)
 
+    def test_mail_transition_never_binds_an_unstable_route_or_accounts_for_an_orphan_flow(self):
+        a, b = 'a' * 32, 'b' * 32
+        coverage = M['Coverage'](10, POLICY)
+        coverage.route(paths(a), status(0), paths(a))
+        coverage.add(OLD['event'](9))
+        for before, after in ((b'', paths(b, 1)), (paths(a), paths(b, 1)), (paths(a), b'')):
+            coverage.route(before, b'{}', after, observe_transition=True)
+            self.assertIsNone(coverage.current_context)
+            self.assertEqual(set(coverage.route_bindings), {a})
+        coverage.add(OLD['event'](9) + OLD['event'](11, context=a) + OLD['event'](12, context=b))
+        with self.assertRaises(ValueError):
+            M['validate_summary'](coverage.report(True), 10, 2)
+        with self.assertRaises(ValueError):
+            coverage.route(paths(a, 1), status(1), paths(a, 1), observe_transition=True)
+        for before, after in ((paths(a, 1), paths(b)), (paths(b), paths(a, 1)), (b'', paths(a, 1))):
+            with self.assertRaises(ValueError):
+                coverage.route(before, status(0), after, observe_transition=True)
+        with self.assertRaises(ValueError):
+            coverage.route(b'', b'{}', paths(b).replace(b'exit=exit', b'exit=other'), observe_transition=True)
+        coverage.route(paths(b, 1), status(1), paths(b, 1), observe_transition=True)
+        M['validate_summary'](coverage.report(True), 10, 2)
+        M['validate_phase_route'](POLICY, selected(b, broker=1), coverage.report(True))
+
     def test_original_eight_context_bound_and_policy_closed(self):
         coverage = M['Coverage'](10, POLICY)
         for i in range(8):
@@ -145,6 +168,26 @@ class ContextSampler(unittest.TestCase):
             [['paths'], ['content', 'status'], ['paths'], ['logs', '--limit', '1000']] * 2)
         self.assertTrue(all(0 < c.kwargs['timeout'] <= 3 for c in query.call_args_list))
         M['validate_phase_route'](POLICY, selected(c), coverage.report(True))
+
+    def test_mail_capture_keeps_exit_log_overlap_across_an_unbound_periodic_sample(self):
+        a, b = 'a' * 32, 'b' * 32
+        initial = OLD['event'](9)
+        middle = initial + OLD['event'](11, context=a)
+        final = middle + OLD['event'](12, context=b)
+        replies = snapshot(a, 0, initial) + [paths(a), b'{}', paths(b, 1), middle] + snapshot(b, 1, final)
+        ticks = iter((False, True))
+        event = SimpleNamespace(wait=lambda _timeout: next(ticks), set=lambda: None)
+        sampler_threads = SimpleNamespace(Event=lambda: event,
+            Thread=lambda target, name: SimpleNamespace(start=target, join=lambda: None))
+        with patch.dict(M['capture'].__wrapped__.__globals__, threading=sampler_threads), \
+                patch.object(M['subprocess'], 'run', side_effect=[SimpleNamespace(stdout=raw) for raw in replies]) as query:
+            with M['capture']('/synthetic/core', '/synthetic/exit', 10, 2,
+                    client='/synthetic/client', policy=POLICY, observe_transitions=True) as coverage:
+                self.assertIsNone(coverage.current_context)
+                self.assertEqual(coverage.completed, 1)
+        self.assertEqual(query.call_count, 12)
+        M['validate_phase_route'](POLICY, selected(a), coverage.report(True))
+        M['validate_phase_route'](POLICY, selected(b, broker=1), coverage.report(True))
 
     def test_busy_no_retry_and_process_output_never_exported(self):
         real_run = subprocess.run
@@ -215,7 +258,7 @@ class ContextSampler(unittest.TestCase):
                     patch.object(M['subprocess'], 'run', side_effect=[SimpleNamespace(stdout=x) for x in replies]) as query:
                 with self.assertRaises(M['OLD']['SamplerFailure']) as failure:
                     with M['capture']('/synthetic/core', '/synthetic/exit', 10, 1,
-                            client='/synthetic/client', policy=POLICY, diagnostic=diagnostic):
+                            client='/synthetic/client', policy=POLICY, diagnostic=diagnostic, observe_transitions=True):
                         self.fail('invalid observation admitted owner')
             self.assertEqual(query.call_count, expected_queries)
             self.assertEqual((diagnostic['operation'], diagnostic['code']), (expected_operation, 'invalid'))

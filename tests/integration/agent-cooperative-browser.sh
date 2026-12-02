@@ -203,7 +203,11 @@ agent_cooperative_browser_run() {
         "$@" >"$cooperative_driver_output" 2>"$WORK/$cooperative_proof_name-driver.err" &
     jobs_batch_pid=$!
     cooperative_observer_status=0
-    agent_cooperative_browser_python observe "$WORK" "$jobs_batch_pid" \
+    set -- observe "$WORK" "$jobs_batch_pid"
+    if [ "$cooperative_proof_name" = agent-cooperative-mail ]; then
+        set -- "$@" "$binary_directory/volparossa" "$provider_baseline_ms"
+    fi
+    agent_cooperative_browser_python "$@" \
         >"$WORK/$cooperative_proof_name-observer.log" 2>"$WORK/$cooperative_proof_name-observer.err" \
         || cooperative_observer_status=$?
     if [ "$cooperative_observer_status" -ne 0 ]; then
@@ -228,9 +232,15 @@ agent_cooperative_browser_run() {
     [ "$cooperative_browser_status" -eq 0 ] || fail COOPERATIVE_BROWSER_PANEL_FAILED
     if [ "$cooperative_proof_name" = agent-cooperative-browser ]; then
         install -m 0600 "$cooperative_root/build/cooperative-proof/report.json" "$WORK/$cooperative_proof_name-panel.json"
+    else
+        benchmark_capture_paths content-custody-fetch-live mptcp || fail CUSTODY_LIVE_ROUTE_UNAVAILABLE
+        stop_privacy_observers || fail CUSTODY_CAPTURE_INCOMPLETE
+        agent_cooperative_mail_stop_control_observers || fail CUSTODY_CONTROL_CAPTURE_INCOMPLETE
     fi
     agent_cooperative_browser_python collect "$WORK" "$expected_commit" || fail COOPERATIVE_BROWSER_RESULT_JOIN_FAILED
-    content_custody_phase_finish 6
+    if [ "$cooperative_proof_name" = agent-cooperative-browser ]; then
+        content_custody_phase_finish 6
+    fi
     benchmark_disconnect_route agent-jobs || fail COOPERATIVE_BROWSER_ROUTE_CLEANUP_FAILED
     agent_jobs_stop || fail COOPERATIVE_BROWSER_SERVICE_CLEANUP_FAILED
     agent_jobs_cleanup || fail COOPERATIVE_BROWSER_PRIVATE_CLEANUP_FAILED

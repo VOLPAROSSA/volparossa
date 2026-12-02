@@ -113,11 +113,7 @@ content_custody_phase_finish() {
     jq -e --arg context "$custody_context" '.route_context_id == $context' \
         "$WORK/content-custody-$custody_phase-live-selection.json" >/dev/null || fail CUSTODY_ROUTE_CHANGED
     stop_privacy_observers || fail CUSTODY_CAPTURE_INCOMPLETE
-    if [ "${agent_cooperative_mail:-no}" = yes ]; then
-        agent_cooperative_mail_stop_control_observers || fail CUSTODY_CONTROL_CAPTURE_INCOMPLETE
-    else
-        content_provider_stop_control_observer || fail CUSTODY_CONTROL_CAPTURE_INCOMPLETE
-    fi
+    content_provider_stop_control_observer || fail CUSTODY_CONTROL_CAPTURE_INCOMPLETE
     custody_gate_poll=0
     while [ "$custody_gate_poll" -lt 50 ]; do
         capture_product_logs

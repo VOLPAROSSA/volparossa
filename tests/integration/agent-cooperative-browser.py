@@ -126,6 +126,9 @@ PROVIDER_LIFECYCLE_EVENT_CODES = frozenset(("CONTENT_PROVIDER_REGISTERED",
     "CONTENT_PROVIDER_REGISTRATION_FAILED"))
 MAIL_CONTROL_RELAYS = ("relay0", "relay1", "relay2")
 MAIL_RELAYS = MAIL_CONTROL_RELAYS + ("relay3", "relay4", "relay5")
+MAIL_PROTECTED_FLOW_MINIMUM = 6
+MAIL_ROUTE_MILESTONES = ("consent_authorized", "result_received", "result_verified",
+                         "cancel_authorized", "workers_ended", "capture_complete")
 EXACT_LOOKUP_EVENT_CODES = frozenset((
     "CONTENT_EXACT_LOOKUP_STARTED", "CONTENT_EXACT_LOOKUP_FINISHED",
     "CONTENT_EXACT_ADMISSION_TARGET_ROLE", "CONTENT_EXACT_ADMISSION_QUEUE_FULL",
@@ -1445,13 +1448,56 @@ def retained_result(document, fixture, layout, observed):
                 refinement=refinement, **trial_fields()) if TRIAL else {}))
 
 
-def observe(work, pid):
+def mail_route_sampler():
+    return runpy.run_path(str(HERE / "storage-consumer-route-sampler.py"))
+
+
+def mail_route_policy(peers):
+    return dict(exit_peer_id=peers["exit"], relay_peers={role: peers[role] for role in MAIL_CONTROL_RELAYS})
+
+
+def observe_mail_routes(work, pid, progress, tracked, binary, baseline):
+    sampler = mail_route_sampler()
+    diagnostic, milestones = {}, {}
+    start = time.monotonic_ns()
+
+    def route_progress(name=None):
+        require(not diagnostic, "Mail route sampling failed during native execution")
+        if name is not None:
+            milestones[name] = (time.monotonic_ns() - start) // 1_000_000
+
+    policy = mail_route_policy(read(work / "a01-expected-peers.json"))
+    layout = read(work / "agent-jobs-layout.json")
+    try:
+        with sampler["capture"](binary, work / "runtime-exit/control/agent.sock", baseline, MAIL_PROTECTED_FLOW_MINIMUM,
+                client=work / "runtime-client/control/agent.sock", policy=policy, diagnostic=diagnostic,
+                observe_transitions=True) as coverage:
+            context = coverage.current_context
+            require(context == layout["route_context_id"]
+                    and coverage.route_bindings[context]["control_relay_peer_id"] == layout["control_relay_peer_id"],
+                    "Mail route at native setup differs from the reserved layout")
+            observe_inner(work, pid, progress, tracked, route_progress=route_progress)
+        route_progress("capture_complete")
+        write(work / f"{MAIL_NAME}-route-coverage.json", dict(version=1,
+            gates=coverage.report(coverage.joined), milestones_ms=milestones, final_context_id=coverage.current_context))
+    finally:
+        if diagnostic:
+            try:
+                write(work / f"{MAIL_NAME}-route-sampler-failure.json", diagnostic)
+            except OSError:
+                pass
+
+
+def observe(work, pid, mail_route=None):
     JOBS["guest_work"](work)
     progress = dict(version=1, phase="setup", failure=None, invariant_reason=None, task_count=0,
                     observed_workers=0, cancel_workers=0, counts_saturated=False, driver_alive=None)
     tracked = dict(owner=None, tasks=[], observed={}, cancelled={})
     try:
-        observe_inner(work, pid, progress, tracked)
+        if mail_route is None:
+            observe_inner(work, pid, progress, tracked)
+        else:
+            observe_mail_routes(work, pid, progress, tracked, *mail_route)
     except (Exception, KeyboardInterrupt) as error:
         progress["failure"] = observer_error(error)
         progress["invariant_reason"] = observer_invariant_reason(error)
@@ -1475,7 +1521,8 @@ def observe(work, pid):
             pass
 
 
-def observe_inner(work, pid, progress, tracked):
+def observe_inner(work, pid, progress, tracked, route_progress=None):
+    route_progress = route_progress or (lambda _name=None: None)
     root, state = paths(work)
     output = root / "build/cooperative-proof"
     progress["phase"] = "owner_binding"
@@ -1490,6 +1537,7 @@ def observe_inner(work, pid, progress, tracked):
     first = None
     result = None
     while JOBS["alive"](owner) and time.monotonic() < deadline:
+        route_progress()
         progress["phase"] = "awaiting_consent"
         if not consent and (output / "pre-consent.json").exists():
             progress["phase"] = "consent_precheck"
@@ -1498,6 +1546,7 @@ def observe_inner(work, pid, progress, tracked):
                     and all(JOBS["worker_snapshot"](work, node, broker) is None for node, broker in brokers.items()),
                     "task executed before explicit public consent")
             progress["phase"] = "consent_authorization"
+            route_progress("consent_authorized")
             authorize(output / "authorize.json", "allow_explicit_public_submit")
             consent = True
         progress["phase"] = "task_scan"
@@ -1513,9 +1562,11 @@ def observe_inner(work, pid, progress, tracked):
         if first and result is None and (output / "result-received.json").exists():
             progress["phase"] = "result_join"
             marker(output / "result-received.json", "public_result_received")
+            route_progress("result_received")
             result = retained_result(first / "document", read(root / "input.json"), layout, observed)
             write(work / f"{NAME}-result.json", result)
             progress["phase"] = "result_authorization"
+            route_progress("result_verified")
             authorize(output / "result-verified.json", "public_result_verified")
         if len(tasks) == 2:
             progress["phase"] = "cancel_worker_scan"
@@ -1524,6 +1575,7 @@ def observe_inner(work, pid, progress, tracked):
             if cancelled and not (output / "cancel-authorize.json").exists():
                 progress["phase"] = "cancel_authorization"
                 marker(output / "cancel-admitted.json", "public_cancel_target_admitted")
+                route_progress("cancel_authorized")
                 authorize(output / "cancel-authorize.json", "allow_scoped_public_cancel")
         time.sleep(0.05)
     progress["phase"] = "completion_check"
@@ -1531,6 +1583,7 @@ def observe_inner(work, pid, progress, tracked):
             "browser did not complete both real public tasks within fixture bound")
     progress["phase"] = "worker_cleanup_check"
     check_task_workers_ended([*observed.values(), *cancelled.values()])
+    route_progress("workers_ended")
     progress["phase"] = "observation_write"
     write(work / f"{NAME}-observation.json", dict(no_dispatch_before_consent=True,
         real_fragment_peers=sorted({entry["node"] for entry in observed.values() if entry["level"] is None}),
@@ -1614,6 +1667,50 @@ def cleanup_fields():
                 **{"mail_root_removed" if NAME == MAIL_NAME else "browser_root_removed": True})
 
 
+def check_mail_path(path, peers, layout):
+    sampler, policy = mail_route_sampler(), mail_route_policy(peers)
+    initial, final = path["initial_route"], path["selected_route"]
+    coverage = path["route_coverage"]
+    require(set(coverage) == {"version", "gates", "milestones_ms", "final_context_id"}
+            and type(coverage["version"]) is int and coverage["version"] == 1,
+            "Mail protected route coverage is missing")
+    milestones = coverage["milestones_ms"]
+    require(set(milestones) == set(MAIL_ROUTE_MILESTONES)
+            and all(type(value) is int and value >= 0 for value in milestones.values()),
+            "Mail native route milestones are incomplete")
+    times = [milestones[name] for name in MAIL_ROUTE_MILESTONES]
+    require(times == sorted(times), "Mail native route milestones are out of sequence")
+    gates = coverage["gates"]
+    sampler["validate_summary"](gates, gates["event_baseline_unix_ms"], MAIL_PROTECTED_FLOW_MINIMUM)
+    for selected in (initial, final):
+        sampler["validate_phase_route"](policy, selected, gates)
+    require(final["route_context_id"] == coverage["final_context_id"],
+            "Mail final route differs from the drained route sample")
+    routes = {route["route_context_id"]: route for route in gates["observed_context_routes"]}
+    require(initial["route_context_id"] == layout["route_context_id"]
+            and routes[layout["route_context_id"]]["control_relay_peer_id"] == layout["control_relay_peer_id"],
+            "Mail initial route differs from the reserved layout")
+
+    captures = path.get("control_candidates")
+    require(isinstance(captures, dict) and set(captures) == set(MAIL_CONTROL_RELAYS)
+            and layout["provider_nodes"] == ["relay4", "relay5"], "Mail control graph evidence is incomplete")
+    role_by_peer = {peers[role]: role for role in MAIL_CONTROL_RELAYS}
+    primary = role_by_peer[layout["control_relay_peer_id"]]
+    require(captures[primary] == path["control_privacy"], "Mail initial control capture is inconsistent")
+    for node, capture in captures.items():
+        JOBS["CUSTODY"]["SHARED"]["validate_control"](capture, node, layout["provider_nodes"],
+                                                    missing=False, require_contacts=False)
+    JOBS["CUSTODY"]["validate_path"](dict(path, selected_route=initial, gates=gates), peers, layout,
+                                    "fetch", payload_minimum=1)
+    for flow in gates["exit_flow_contexts"]:
+        if flow["completed"]:
+            for leg in routes[flow["route_context_id"]]["scope"]["paths"]:
+                capture = path["privacy"][role_by_peer[leg["relay_peer_id"]]]
+                require(capture["client_leg_wireguard_data_datagrams"] > 16
+                        and capture["exit_leg_wireguard_data_datagrams"] > 16,
+                        "a completed Mail flow lacks its physical WireGuard legs")
+
+
 def check_evidence(value, revision, source_pins=None):
     check_trial(value)
     check_trial(value["input"])
@@ -1692,23 +1789,15 @@ def check_evidence(value, revision, source_pins=None):
     require(value["private_cleanup"] == dict(observed_compute_processes_ended=True, model_runtime_removed=True,
             private_job_roots_removed=True, publisher_key_removed=True), "private owned state remains")
     require(value["cleanup"] == cleanup_fields(), "app/service state remains")
-    JOBS["CUSTODY"]["validate_path"](value["path"], value["peers"], value["layout"], "fetch", payload_minimum=1)
     if NAME == MAIL_NAME:
-        path, peers, layout = value["path"], value["peers"], value["layout"]
-        captures = path.get("control_candidates")
-        require(isinstance(captures, dict) and set(captures) == set(MAIL_CONTROL_RELAYS)
-                and layout["provider_nodes"] == ["relay4", "relay5"], "Mail control graph evidence is incomplete")
-        primary = [node for node in MAIL_CONTROL_RELAYS if peers[node] == layout["control_relay_peer_id"]]
-        require(len(primary) == 1 and captures[primary[0]] == path["control_privacy"],
-                "Mail initial control capture is inconsistent")
-        for node, capture in captures.items():
-            JOBS["CUSTODY"]["SHARED"]["validate_control"](capture, node, layout["provider_nodes"],
-                                                        missing=False, require_contacts=False)
+        check_mail_path(value["path"], value["peers"], value["layout"])
+    else:
+        JOBS["CUSTODY"]["validate_path"](value["path"], value["peers"], value["layout"], "fetch", payload_minimum=1)
+        require(value["path"]["gates"]["exit_mptcp_tls_completed"] >= 6, "protected task completions missing")
     for node in value["layout"]["provider_nodes"]:
         application = value["path"]["privacy"]["exit"]["provider_application"][node]
         require(application["request_packets"] > 0 and application["response_payload_bytes"] > 0,
                 "one selected executor did not exchange real protected traffic")
-    require(value["path"]["gates"]["exit_mptcp_tls_completed"] >= 6, "protected task completions missing")
 
 
 def evidence(work, revision):
@@ -1730,12 +1819,15 @@ def evidence(work, revision):
         peers=read(work / "a01-expected-peers.json"), layout=layout,
         path=dict(selected_route=read(work / "content-custody-fetch-live-selection.json"),
             privacy={role: read(work / f"content-custody-fetch-privacy-{role}.json") for role in JOBS["CUSTODY"]["ROLES"]},
-            control_privacy=read(work / "content-provider-custody-fetch-control.json"),
-            gates=read(work / "content-custody-fetch-gates.json")))
+            control_privacy=read(work / "content-provider-custody-fetch-control.json")))
     if NAME == MAIL_NAME:
+        value["path"].update(initial_route=read(work / "agent-jobs-selection.json"),
+                             route_coverage=read(work / f"{MAIL_NAME}-route-coverage.json", 65536))
         value["path"]["control_candidates"] = {
             relay: read(work / f"{MAIL_NAME}-control-{relay}.json", 65536) for relay in MAIL_CONTROL_RELAYS
         }
+    else:
+        value["path"]["gates"] = read(work / "content-custody-fetch-gates.json")
     value.update(trial_fields())
     if TRIAL:
         value["model_provision"] = read(work / "agent-jobs-provision.json")
@@ -1791,12 +1883,16 @@ def main(args):
         names = [name.replace("agent-cooperative-browser-", f"{NAME}-", 1) for name in EXPORT_NAMES]
         if NAME == MAIL_NAME:
             names.extend(f"{MAIL_NAME}-control-{node}.json" for node in MAIL_CONTROL_RELAYS)
+            names.extend(("agent-jobs-selection.json", f"{MAIL_NAME}-route-coverage.json",
+                          f"{MAIL_NAME}-route-sampler-failure.json"))
         print("\n".join(names))
     elif len(args) == 2 and args[0] == "await-inventory":
         await_inventory(Path(args[1]))
     elif len(args) == 2 and args[0] == "provision":
         provision(Path(args[1]))
-    elif len(args) == 3 and args[0] == "observe":
+    elif NAME == MAIL_NAME and len(args) == 5 and args[0] == "observe":
+        observe(Path(args[1]), int(args[2]), (Path(args[3]), int(args[4])))
+    elif NAME != MAIL_NAME and len(args) == 3 and args[0] == "observe":
         observe(Path(args[1]), int(args[2]))
     elif len(args) == 6 and args[0] == "diagnostic":
         diagnostic(Path(args[1]), int(args[2]), int(args[3]), int(args[4]), int(args[5]))

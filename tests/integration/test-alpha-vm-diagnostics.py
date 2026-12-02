@@ -170,6 +170,8 @@ class VmFailureDiagnostics(unittest.TestCase):
     def test_mail_timeout_retains_three_control_captures_without_private_logs(self):
         captures = {f"agent-cooperative-mail-control-{relay}.json"
                     for relay in ("relay0", "relay1", "relay2")}
+        captures.update(("agent-jobs-selection.json", "agent-cooperative-mail-route-coverage.json",
+                         "agent-cooperative-mail-route-sampler-failure.json"))
         for name in captures:
             (self.work / name).write_bytes(b'{"synthetic":true}')
         (self.work / "agent-cooperative-mail-control-relay0.log").write_bytes(b"PRIVATE")

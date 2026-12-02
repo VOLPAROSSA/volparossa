@@ -491,6 +491,37 @@ benchmark_select_route() { printf 'connect\n'; }
 class CooperativeBrowserProof(unittest.TestCase):
     def test_mail_evidence_binds_native_answer_source_providers_and_cleanup(self):
         check, value = discovered_fixture(client="mail")
+        path, peers = value["path"], value["peers"]
+        sampler = check["mail_route_sampler"]()
+        initial = path["selected_route"]
+        initial.update(exact_selected_exit=peers["exit"],
+                       exact_selected_relays=[leg["relay_peer_id"] for leg in initial["paths"]])
+        for leg, slot in zip(initial["paths"], initial["benchmark_slots"], strict=True):
+            leg["state"] = 1
+            slot["path_id"] = leg["path_id"]
+        final = copy.deepcopy(initial)
+        final["route_context_id"] = "c" * 32
+        final["exact_selected_relays"][1] = peers["relay2"]
+        final["benchmark_slots"][1].update(relay_node="relay2", relay_peer_id=peers["relay2"])
+        final["paths"][1]["relay_peer_id"] = peers["relay2"]
+        for leg in final["paths"]:
+            leg["route_context_id"] = final["route_context_id"]
+        path.update(initial_route=initial, selected_route=final)
+        path["privacy"]["relay2"].update(client_leg_wireguard_data_datagrams=21, exit_leg_wireguard_data_datagrams=21)
+        policy = check["mail_route_policy"](peers)
+        coverage = sampler["Coverage"](10, policy)
+        events = b"9\tlevel=1\tevent=TEST\tsession=\tpath=-\n"
+        coverage.add(events)
+        for index, (selection, broker) in enumerate(((initial, "relay2"), (final, "relay1"))):
+            raw = "".join(f"context={leg['route_context_id']} path={leg['path_id']} relay={leg['relay_peer_id']} "
+                          f"exit={leg['exit_peer_id']} state=1 rtt_us=0 bytes=0\n" for leg in selection["paths"]).encode()
+            coverage.route(raw, json.dumps({"control_relay_peer_id": peers[broker]}).encode(), raw)
+            for stamp in range(11 + 3 * index, 14 + 3 * index):
+                events += (f"{stamp}\tlevel=1\tevent=MPTCP_EXIT_FLOW_COMPLETED\tsession="
+                           f"{selection['route_context_id']}\tpath=-\n").encode()
+            coverage.add(events)
+        path["route_coverage"] = dict(version=1, gates=coverage.report(True), final_context_id=coverage.current_context,
+            milestones_ms={name: i for i, name in enumerate(check["MAIL_ROUTE_MILESTONES"])})
         provider_fixture = BASE["BASE"]["fixture"]
         captures = {node: provider_fixture(control_node=node)["cases"]["complete"]["control"]
                     for node in ("relay0", "relay1", "relay2")}
@@ -535,6 +566,12 @@ class CooperativeBrowserProof(unittest.TestCase):
                 content_control_pairs=v["path"]["control_candidates"]["relay2"]["content_control_pairs"]),
             lambda v: v["path"]["control_candidates"]["relay2"].update(truncated=True),
             lambda v: v["path"]["selected_route"].update(route_context_id="b" * 32),
+            lambda v: v["path"]["initial_route"].update(route_context_id="b" * 32),
+            lambda v: v["path"]["privacy"]["relay2"].update(exit_leg_wireguard_data_datagrams=0),
+            lambda v: v["path"]["route_coverage"]["milestones_ms"].update(result_received=20),
+            lambda v: v["path"]["route_coverage"].update(final_context_id=v["layout"]["route_context_id"]),
+            lambda v: v["path"]["route_coverage"]["gates"]["exit_flow_contexts"][1].update(route_context_id="b" * 32),
+            lambda v: v["path"]["route_coverage"]["gates"].update(exit_log_overlap_verified=False),
         ):
             bad = copy.deepcopy(value)
             mutation(bad)

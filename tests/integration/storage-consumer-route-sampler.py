@@ -104,8 +104,17 @@ class Coverage(OLD['Coverage']):
             dict(path_id=i + 1, relay_peer_id=policy['relay_peers'][role])
             for i, role in enumerate(BROKERS[:2])]))
 
-    def route(self, before, status, after):
-        left, right = path_observation(before, self.policy), path_observation(after, self.policy)
+    def route(self, before, status, after, *, observe_transition=False):
+        left = None if observe_transition and before == b'' else path_observation(before, self.policy)
+        right = None if observe_transition and after == b'' else path_observation(after, self.policy)
+        if observe_transition and (left is None or right is None or left[0] != right[0]):
+            for observation in (left, right):
+                if observation is not None:
+                    context, scope = observation
+                    retained = self.route_bindings.get(context)
+                    require(retained is None or retained['scope'] == scope)
+            self.current_context = None
+            return
         require(left == right)
         context, scope = left
         broker = control_observation(status, self.policy)
@@ -167,7 +176,7 @@ def validate_diagnostic(value):
 
 
 @contextmanager
-def capture(binary, socket, baseline, minimum, *, client, policy, diagnostic=None):
+def capture(binary, socket, baseline, minimum, *, client, policy, diagnostic=None, observe_transitions=False):
     """Same 3s sample, 5s cadence/drain, limits and owned joins; no RPC retry."""
     coverage = Coverage(baseline, policy)
     require(type(minimum) is int and minimum >= 0)
@@ -202,7 +211,7 @@ def capture(binary, socket, baseline, minimum, *, client, policy, diagnostic=Non
             operation = 'paths_after'
             after = query(client, ['paths'], MAX_REPLY)
             operation = 'route_binding'
-            coverage.route(before, status, after)
+            coverage.route(before, status, after, observe_transition=observe_transitions and phase == 'sampling')
             operation = 'exit_log_query'
             raw = query(socket, ['logs', '--limit', str(OLD['LIMIT'])], OLD['MAX_BYTES'])
             operation = 'coverage'

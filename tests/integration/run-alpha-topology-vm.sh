@@ -1568,7 +1568,9 @@ COOPERATIVE_BROWSER_NAMES = {f"agent-cooperative-browser-{name}.json" for name i
 } | {f"content-custody-fetch-privacy-{role}.json" for role in ("client", "relay0", "relay1", "relay2", "exit")}
 
 COOPERATIVE_MAIL_NAMES = {name.replace("agent-cooperative-browser-", "agent-cooperative-mail-", 1)
-                          for name in COOPERATIVE_BROWSER_NAMES} | {
+                          for name in COOPERATIVE_BROWSER_NAMES} | {"agent-jobs-selection.json",
+    "agent-cooperative-mail-route-coverage.json", "agent-cooperative-mail-route-sampler-failure.json",
+} | {
     f"agent-cooperative-mail-control-{relay}.json" for relay in ("relay0", "relay1", "relay2")
 }
 COOPERATIVE_CODE_NAMES = {name.replace("agent-cooperative-browser-", "agent-cooperative-code-")
