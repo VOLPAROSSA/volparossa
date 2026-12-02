@@ -345,7 +345,15 @@ agent_jobs_setup() {
         | map(select($p[.] != $control)) | .[:2] | select(length == 2)' "$WORK/a01-expected-peers.json") || fail JOBS_PEERS_INVALID
     provider_node_a=$(printf '%s\n' "$provider_nodes" | jq -er '.[0]')
     provider_node_b=$(printf '%s\n' "$provider_nodes" | jq -er '.[1]')
-    if [ "${agent_active_recovery:-no}" = yes ] || [ "${agent_adapter_aggregation:-no}" = yes ] || [ "${agent_autonomous_aggregation:-no}" = yes ]; then
+    if [ "${agent_cooperative_mail:-no}" = yes ]; then
+        [ "$provider_node_a" = relay4 ] && [ "$provider_node_b" = relay5 ] || fail JOBS_PEERS_INVALID
+        case $provider_control_peer in
+            "$R0_PEER") provider_control_node=relay0 ;;
+            "$R1_PEER") provider_control_node=relay1 ;;
+            "$R2_PEER") provider_control_node=relay2 ;;
+            *) fail JOBS_CONTROL_UNAVAILABLE ;;
+        esac
+    elif [ "${agent_active_recovery:-no}" = yes ] || [ "${agent_adapter_aggregation:-no}" = yes ] || [ "${agent_autonomous_aggregation:-no}" = yes ]; then
         # The pre-start replication graph already connects both providers to
         # all three candidates. Adding cp links would collide with those /32
         # routes and replace the learner's actual WireGuard-capable legs.

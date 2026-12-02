@@ -167,6 +167,18 @@ class VmFailureDiagnostics(unittest.TestCase):
         files, _ = self.snapshot('private-storage-maintenance')
         self.assertFalse(any(name.startswith('work-1/') for name in files))
 
+    def test_mail_timeout_retains_three_control_captures_without_private_logs(self):
+        captures = {f"agent-cooperative-mail-control-{relay}.json"
+                    for relay in ("relay0", "relay1", "relay2")}
+        for name in captures:
+            (self.work / name).write_bytes(b'{"synthetic":true}')
+        (self.work / "agent-cooperative-mail-control-relay0.log").write_bytes(b"PRIVATE")
+        (self.work / "agent-cooperative-mail-relay0-events.private").write_bytes(b"PRIVATE")
+        files, summary = self.snapshot("agent-cooperative-mail")
+        self.assertTrue(all(files["work-1/" + name] == b'{"synthetic":true}' for name in captures))
+        self.assertFalse(any(b"PRIVATE" in raw for raw in files.values()))
+        self.assertFalse(summary["success"])
+
     def test_maintenance_rejects_oversized_or_broken_json_and_unsafe_aggregate_files(self):
         (self.work / "private-storage-maintenance-smoke.json").write_bytes(
             json.dumps({"inert": "x" * 1048576}).encode())

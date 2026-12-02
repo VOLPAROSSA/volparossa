@@ -1662,6 +1662,9 @@ CLIENT_OBSERVER_PID=
 EXIT_OBSERVER_PID=
 PRIVACY_CLIENT_PID=
 PROVIDER_CONTROL_PID=
+MAIL_CONTROL_RELAY0_PID=
+MAIL_CONTROL_RELAY1_PID=
+MAIL_CONTROL_RELAY2_PID=
 CONSUMER_CONTROL_0_PID=
 CONSUMER_CONTROL_1_PID=
 CONSUMER_CONTROL_2_PID=
@@ -2324,7 +2327,8 @@ cleanup() {
     fi
     for observer_pid in "$PRIVACY_CLIENT_PID" "$PRIVACY_RELAY0_PID" "$PRIVACY_RELAY1_PID" \
         "$PRIVACY_RELAY2_PID" "$PRIVACY_EXIT_PID" "$PROVIDER_CONTROL_PID" \
-        "$CONSUMER_CONTROL_0_PID" "$CONSUMER_CONTROL_1_PID" "$CONSUMER_CONTROL_2_PID"; do
+        "$CONSUMER_CONTROL_0_PID" "$CONSUMER_CONTROL_1_PID" "$CONSUMER_CONTROL_2_PID" \
+        "$MAIL_CONTROL_RELAY0_PID" "$MAIL_CONTROL_RELAY1_PID" "$MAIL_CONTROL_RELAY2_PID"; do
         [ -z "$observer_pid" ] || kill -TERM "$observer_pid" 2>/dev/null || true
     done
     if [ -n "$HTTP3_SERVER_PID" ]; then
@@ -2346,7 +2350,8 @@ cleanup() {
     done
     for observer_pid in "$PRIVACY_CLIENT_PID" "$PRIVACY_RELAY0_PID" "$PRIVACY_RELAY1_PID" \
         "$PRIVACY_RELAY2_PID" "$PRIVACY_EXIT_PID" "$PROVIDER_CONTROL_PID" \
-        "$CONSUMER_CONTROL_0_PID" "$CONSUMER_CONTROL_1_PID" "$CONSUMER_CONTROL_2_PID"; do
+        "$CONSUMER_CONTROL_0_PID" "$CONSUMER_CONTROL_1_PID" "$CONSUMER_CONTROL_2_PID" \
+        "$MAIL_CONTROL_RELAY0_PID" "$MAIL_CONTROL_RELAY1_PID" "$MAIL_CONTROL_RELAY2_PID"; do
         [ -z "$observer_pid" ] || wait "$observer_pid" 2>/dev/null || true
     done
     if [ -n "$DESTINATION_PID" ]; then
@@ -3586,6 +3591,8 @@ if [ "$scenario" = dns-cache ]; then
 elif [ "$paired_mail_peers" = yes ]; then
     for cr_index in 0 1 2; do content_replication_client_link "$cr_index"; done
     content_replication_client_filters
+elif [ "$agent_cooperative_mail" = yes ]; then
+    agent_cooperative_mail_control_underlay || fail JOBS_CONTROL_UNDERLAY_UNAVAILABLE
 elif [ "$scenario" = content-replication ] || [ "$scenario" = content-repair ] || [ "$agent_train_loop" = yes ] || [ "$agent_active_recovery" = yes ] || [ "$agent_adapter_aggregation" = yes ] || [ "$agent_autonomous_aggregation" = yes ]; then
     content_replication_extend_network
 elif [ "$scenario" = mixed-link ]; then
@@ -3773,6 +3780,15 @@ write_config() {
         content_replication_configure_node
     elif [ "${paired_mail_peers:-no}" = yes ]; then
         content_replication_configure_node
+    fi
+    if [ "$agent_cooperative_mail" = yes ]; then
+        case $node in
+            relay4|relay5)
+                bootstrap_one="/ip4/42.158.0.1/udp/41000/quic-v1/p2p/$R0_PEER"
+                bootstrap_two="/ip4/44.160.1.1/udp/41000/quic-v1/p2p/$R1_PEER"
+                bootstrap_three="/ip4/45.161.2.1/udp/41000/quic-v1/p2p/$R2_PEER"
+                ;;
+        esac
     fi
     if [ "$agent_train_loop" = yes ] && [ "$node" = relay3 ]; then
         # R3 later consumes through real relay paths and contributes through its existing

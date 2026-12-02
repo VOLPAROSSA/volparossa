@@ -491,6 +491,16 @@ benchmark_select_route() { printf 'connect\n'; }
 class CooperativeBrowserProof(unittest.TestCase):
     def test_mail_evidence_binds_native_answer_source_providers_and_cleanup(self):
         check, value = discovered_fixture(client="mail")
+        provider_fixture = BASE["BASE"]["fixture"]
+        captures = {node: provider_fixture(control_node=node)["cases"]["complete"]["control"]
+                    for node in ("relay0", "relay1", "relay2")}
+        inactive = captures["relay0"]
+        inactive["observed_frames"] = 0
+        for stats in inactive["interface_statistics"].values():
+            stats.update(observed_frames=0, packet_socket_packets=0)
+        for stats in inactive["content_control_packets"].values():
+            stats.update(inbound=0, outbound=0)
+        value["path"]["control_candidates"] = captures
         result = value["result"]
         pins = check["mail_pins"]()
         xpi = "a" * 64
@@ -518,6 +528,13 @@ class CooperativeBrowserProof(unittest.TestCase):
             lambda v: v["observation"].update(observed_workers_ended=False),
             lambda v: v.update(scenario="agent-cooperative-browser-discovered"),
             lambda v: v["result"]["refinement"].update(exact_frontier_verified=False),
+            lambda v: v["path"]["control_candidates"].pop("relay0"),
+            lambda v: v["path"]["control_candidates"]["relay0"].update(packet_socket_drops=1),
+            lambda v: v["path"]["control_candidates"]["relay1"].update(unexpected_provider_application_packets=1),
+            lambda v: v["path"]["control_candidates"]["relay1"].update(
+                content_control_pairs=v["path"]["control_candidates"]["relay2"]["content_control_pairs"]),
+            lambda v: v["path"]["control_candidates"]["relay2"].update(truncated=True),
+            lambda v: v["path"]["selected_route"].update(route_context_id="b" * 32),
         ):
             bad = copy.deepcopy(value)
             mutation(bad)
@@ -525,6 +542,32 @@ class CooperativeBrowserProof(unittest.TestCase):
                 check["check_evidence"](bad, REVISION)
         with self.assertRaises(ValueError):
             check["check_evidence"](fixture(), REVISION)
+
+    def test_mail_control_underlay_connects_both_suppliers_with_filters_installed_before_link_up(self):
+        shell = (
+            "set -eu\nR0=relay0 R1=relay1 R2=relay2 R4=relay4 R5=relay5\n"
+            '. "$1/content-provider-smoke.sh"\n. "$1/agent-cooperative-browser.sh"\n'
+            'ip() { printf \'ip %s\\n\' "$*"; }\n'
+            'content_provider_filter_link() { printf \'filter %s\\n\' "$*"; }\n'
+            "agent_cooperative_mail_control_underlay\n"
+        )
+        proc = subprocess.run(["sh", "-c", shell, "test", str(HERE.resolve())],
+                              capture_output=True, text=True, timeout=3, check=True)
+        lines = proc.stdout.splitlines()
+        links = [line.split() for line in lines if "link add" in line]
+        self.assertEqual(len(links), 6)
+        self.assertEqual({(link[2], link[-1]) for link in links},
+                         {(relay, peer) for relay in ("relay0", "relay1", "relay2") for peer in ("relay4", "relay5")})
+        self.assertEqual(len({link[-3] for link in links}), 6)
+        for _, _, relay, _, _, left, _, _, _, _, right, _, peer in links:
+            for node, link in ((relay, left), (peer, right)):
+                up = lines.index(f"ip -n {node} link set {link} up")
+                filters = [index for index, line in enumerate(lines) if line.startswith(f"filter {node} ")
+                           and line.split()[3] == link]
+                self.assertEqual(len(filters), 1)
+                self.assertLess(filters[0], up)
+                self.assertTrue(any(f" dev {link} src " in line and line.startswith(f"ip -n {node} route add ")
+                                    for line in lines[up + 1:]))
 
     def test_discovered_synthesis_requires_exact_nondefault_serialized_profile(self):
         # DerivedDataset serializes Smol360 explicitly; omission belongs only to

@@ -124,7 +124,8 @@ PROVIDER_LIFECYCLE_EVENT_CODES = frozenset(("CONTENT_PROVIDER_REGISTERED",
     "CONTENT_PROVIDER_WITHDRAWN", "CONTENT_PROVIDER_REGISTRATION_EXPIRED",
     "CONTENT_PROVIDER_REGISTRATION_RETRY_PENDING", "CONTENT_PROVIDER_REGISTRATION_RECOVERED",
     "CONTENT_PROVIDER_REGISTRATION_FAILED"))
-MAIL_RELAYS = ("relay0", "relay1", "relay2", "relay3", "relay4", "relay5")
+MAIL_CONTROL_RELAYS = ("relay0", "relay1", "relay2")
+MAIL_RELAYS = MAIL_CONTROL_RELAYS + ("relay3", "relay4", "relay5")
 EXACT_LOOKUP_EVENT_CODES = frozenset((
     "CONTENT_EXACT_LOOKUP_STARTED", "CONTENT_EXACT_LOOKUP_FINISHED",
     "CONTENT_EXACT_ADMISSION_TARGET_ROLE", "CONTENT_EXACT_ADMISSION_QUEUE_FULL",
@@ -1692,6 +1693,17 @@ def check_evidence(value, revision, source_pins=None):
             private_job_roots_removed=True, publisher_key_removed=True), "private owned state remains")
     require(value["cleanup"] == cleanup_fields(), "app/service state remains")
     JOBS["CUSTODY"]["validate_path"](value["path"], value["peers"], value["layout"], "fetch", payload_minimum=1)
+    if NAME == MAIL_NAME:
+        path, peers, layout = value["path"], value["peers"], value["layout"]
+        captures = path.get("control_candidates")
+        require(isinstance(captures, dict) and set(captures) == set(MAIL_CONTROL_RELAYS)
+                and layout["provider_nodes"] == ["relay4", "relay5"], "Mail control graph evidence is incomplete")
+        primary = [node for node in MAIL_CONTROL_RELAYS if peers[node] == layout["control_relay_peer_id"]]
+        require(len(primary) == 1 and captures[primary[0]] == path["control_privacy"],
+                "Mail initial control capture is inconsistent")
+        for node, capture in captures.items():
+            JOBS["CUSTODY"]["SHARED"]["validate_control"](capture, node, layout["provider_nodes"],
+                                                        missing=False, require_contacts=False)
     for node in value["layout"]["provider_nodes"]:
         application = value["path"]["privacy"]["exit"]["provider_application"][node]
         require(application["request_packets"] > 0 and application["response_payload_bytes"] > 0,
@@ -1720,6 +1732,10 @@ def evidence(work, revision):
             privacy={role: read(work / f"content-custody-fetch-privacy-{role}.json") for role in JOBS["CUSTODY"]["ROLES"]},
             control_privacy=read(work / "content-provider-custody-fetch-control.json"),
             gates=read(work / "content-custody-fetch-gates.json")))
+    if NAME == MAIL_NAME:
+        value["path"]["control_candidates"] = {
+            relay: read(work / f"{MAIL_NAME}-control-{relay}.json", 65536) for relay in MAIL_CONTROL_RELAYS
+        }
     value.update(trial_fields())
     if TRIAL:
         value["model_provision"] = read(work / "agent-jobs-provision.json")
@@ -1772,7 +1788,10 @@ def main(args):
         account_home(Path(args[1]), cleanup=args[0] == "account-home-cleanup")
         return
     if args == ["export-names"]:
-        print("\n".join(name.replace("agent-cooperative-browser-", f"{NAME}-", 1) for name in EXPORT_NAMES))
+        names = [name.replace("agent-cooperative-browser-", f"{NAME}-", 1) for name in EXPORT_NAMES]
+        if NAME == MAIL_NAME:
+            names.extend(f"{MAIL_NAME}-control-{node}.json" for node in MAIL_CONTROL_RELAYS)
+        print("\n".join(names))
     elif len(args) == 2 and args[0] == "await-inventory":
         await_inventory(Path(args[1]))
     elif len(args) == 2 and args[0] == "provision":

@@ -16,6 +16,72 @@ agent_cooperative_browser_python() {
     python3 -B "$source_directory/tests/integration/agent-cooperative-browser.py" "$@"
 }
 
+agent_cooperative_mail_control_underlay() {
+    for mail_control_index in 0 1 2; do
+        content_provider_node "relay$mail_control_index" || return 1
+        mail_control_ns=$provider_ns
+        mail_control_ip=$provider_ip
+        for mail_provider_slot in 0 1; do
+            content_provider_node "relay$((4 + mail_provider_slot))" || return 1
+            mail_control_link=cp$mail_provider_slot
+            mail_provider_link=mc$mail_control_index$mail_provider_slot
+            mail_control_subnet=10.247.$((21 + 2 * mail_control_index + mail_provider_slot))
+            mail_control_filter=mail_$mail_control_index$mail_provider_slot
+            ip -n "$mail_control_ns" link add "$mail_control_link" type veth \
+                peer name "$mail_provider_link" netns "$provider_ns" || return 1
+            ip -n "$mail_control_ns" address add "$mail_control_subnet.1/30" dev "$mail_control_link" || return 1
+            ip -n "$provider_ns" address add "$mail_control_subnet.2/30" dev "$mail_provider_link" || return 1
+            content_provider_filter_link "$mail_control_ns" "$mail_control_filter" "$mail_control_link" \
+                "$mail_control_ip" "$provider_ip" || return 1
+            content_provider_filter_link "$provider_ns" "$mail_control_filter" "$mail_provider_link" \
+                "$provider_ip" "$mail_control_ip" || return 1
+            ip -n "$mail_control_ns" link set "$mail_control_link" up || return 1
+            ip -n "$provider_ns" link set "$mail_provider_link" up || return 1
+            ip -n "$mail_control_ns" route add "$provider_ip/32" \
+                via "$mail_control_subnet.2" dev "$mail_control_link" src "$mail_control_ip" || return 1
+            ip -n "$provider_ns" route add "$mail_control_ip/32" \
+                via "$mail_control_subnet.1" dev "$mail_provider_link" src "$provider_ip" || return 1
+        done
+    done
+}
+
+agent_cooperative_mail_start_control_observers() {
+    [ -z "$MAIL_CONTROL_RELAY0_PID$MAIL_CONTROL_RELAY1_PID$MAIL_CONTROL_RELAY2_PID" ] || return 1
+    content_provider_node relay4 || return 1
+    mail_provider_ips=$provider_ip
+    content_provider_node relay5 || return 1
+    mail_provider_ips=$mail_provider_ips,$provider_ip
+    for mail_control in relay0 relay1 relay2; do
+        content_provider_node "$mail_control" || return 1
+        mail_capture=$WORK/agent-cooperative-mail-control-$mail_control
+        ip netns exec "$provider_ns" python3 "$WORK/bin/privacy-observer.py" \
+            content-control "$mail_capture.json" "$mail_capture.ready" --content-providers \
+            "--content-control=$provider_ip,$mail_provider_ips" cp0 cp1 \
+            >"$mail_capture.log" 2>&1 &
+        mail_capture_pid=$!
+        case $mail_control in
+            relay0) MAIL_CONTROL_RELAY0_PID=$mail_capture_pid ;;
+            relay1) MAIL_CONTROL_RELAY1_PID=$mail_capture_pid ;;
+            relay2) MAIL_CONTROL_RELAY2_PID=$mail_capture_pid ;;
+        esac
+        wait_observer "$mail_capture_pid" "$mail_capture.ready" || return 1
+    done
+}
+
+agent_cooperative_mail_stop_control_observers() {
+    set -- "$MAIL_CONTROL_RELAY0_PID" "$MAIL_CONTROL_RELAY1_PID" "$MAIL_CONTROL_RELAY2_PID"
+    [ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] || return 1
+    mail_capture_status=0
+    kill -TERM "$@" || mail_capture_status=1
+    for mail_capture_pid do
+        wait "$mail_capture_pid" || mail_capture_status=1
+    done
+    MAIL_CONTROL_RELAY0_PID=; MAIL_CONTROL_RELAY1_PID=; MAIL_CONTROL_RELAY2_PID=
+    [ "$mail_capture_status" -eq 0 ] || return 1
+    cp -- "$WORK/agent-cooperative-mail-control-$provider_control_node.json" \
+        "$WORK/content-provider-custody-fetch-control.json"
+}
+
 agent_cooperative_mail_route_diagnostic() {
     cooperative_control_status=0
     timeout --signal=TERM --kill-after=2s 5s "$binary_directory/volparossa" \
