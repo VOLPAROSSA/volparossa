@@ -45,12 +45,12 @@ details, keyboard navigation, no JavaScript and reduced motion. An absent browse
 is a missing QA prerequisite, not a passed test. Results and rendered review
 images are summarized in [VERIFICATION.md](VERIFICATION.md).
 
-For lockfile maintenance, dispatch **Core website** at the reviewed ref with
-`qa_tools=true`. Its five-minute hosted job uses an existing Node 22.19+ or 24+
-runtime, installs locked tools with lifecycle scripts disabled, and checks the
-glob/minimatch APIs and Lighthouse import/version without downloading browsers.
-This opt-in cannot prepare or publish Pages. Automatic website checks remain
-Python-only; this smoke does not replace browser or accessibility verification.
+**Core website** automatically checks the QA tools on pull requests that change
+the package inputs or the website workflow. Run the same check on demand at a
+reviewed ref with `qa_tools=true`. The five-minute hosted job uses an existing
+Node 22.19+ or 24+ runtime, installs locked tools with lifecycle scripts disabled
+and checks the glob/minimatch APIs and Lighthouse import and version. Browser and
+accessibility verification remain separate.
 
 ## Sources and maintenance
 
@@ -91,8 +91,8 @@ creation and Pages deployment. PRs receive read-only repository access and a
 downloadable noindex preview artifact. Only the main branch can reach the separate
 deployment job, which receives Pages/OIDC permissions and the `github-pages`
 environment. Official actions are pinned to immutable revisions. Existing Core
-quality requirements are preserved; automatic website checks invoke no Cargo,
-daemon, network, sensor, model or installation trial.
+quality requirements apply alongside the static preview and the targeted website
+tool checks.
 
 The user explicitly requested publication. The initial repository setup selects
 GitHub Actions as the Core project's Pages source; no root-domain, homepage CNAME,
