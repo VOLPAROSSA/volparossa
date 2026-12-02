@@ -124,6 +124,23 @@ PROVIDER_LIFECYCLE_EVENT_CODES = frozenset(("CONTENT_PROVIDER_REGISTERED",
     "CONTENT_PROVIDER_WITHDRAWN", "CONTENT_PROVIDER_REGISTRATION_EXPIRED",
     "CONTENT_PROVIDER_REGISTRATION_RETRY_PENDING", "CONTENT_PROVIDER_REGISTRATION_RECOVERED",
     "CONTENT_PROVIDER_REGISTRATION_FAILED"))
+MAIL_RELAYS = ("relay0", "relay1", "relay2", "relay3", "relay4", "relay5")
+EXACT_LOOKUP_EVENT_CODES = frozenset((
+    "CONTENT_EXACT_LOOKUP_STARTED", "CONTENT_EXACT_LOOKUP_FINISHED",
+    "CONTENT_EXACT_ADMISSION_TARGET_ROLE", "CONTENT_EXACT_ADMISSION_QUEUE_FULL",
+    "CONTENT_EXACT_DISPATCH_DEADLINE", "CONTENT_EXACT_DISPATCH_QUEUE_FULL",
+    "CONTENT_EXACT_ADDRESS_QUERY_STARTED", "CONTENT_EXACT_ADDRESS_QUERY_REJECTED",
+    "CONTENT_EXACT_ADDRESS_QUERY_INVALID", "CONTENT_EXACT_ADDRESS_QUERY_UNAVAILABLE",
+    "CONTENT_EXACT_ADDRESS_PROVENANCE_REJECTED", "CONTENT_EXACT_ADDRESS_TARGET_MISSING",
+    "CONTENT_EXACT_ADDRESS_HINTS_UNAVAILABLE", "CONTENT_EXACT_ADDRESS_REQUEST_REJECTED",
+    "CONTENT_EXACT_ADDRESS_UNAVAILABLE", "CONTENT_EXACT_RESOLVED_REQUEST_SENT",
+    "CONTENT_EXACT_SERVICE_REQUEST_REJECTED", "CONTENT_EXACT_OFFER_ABSENT",
+    "CONTENT_EXACT_OFFER_REJECTED", "CONTENT_EXACT_OFFER_RECHECK_REJECTED",
+    "CONTENT_EXACT_RPC_DIAL_FAILED", "CONTENT_EXACT_RPC_TIMED_OUT",
+    "CONTENT_EXACT_RPC_CONNECTION_CLOSED", "CONTENT_EXACT_RPC_PROTOCOL_UNSUPPORTED",
+    "CONTENT_EXACT_RPC_IO_FAILED", "CONTENT_EXACT_CONTROL_CONNECTION_CLOSED",
+    "CONTENT_EXACT_LOOKUP_DEADLINE", "CONTENT_EXACT_LOOKUP_AUTHORITY_INVALIDATED",
+    "CONTENT_EXACT_LOOKUP_AUTHORITY_REJECTED"))
 ANSWER_JOININGS = frozenset(("ordered_source_ranges_not_neural_synthesis", "single_source_answer",
     "hierarchical_peer_synthesis", "hierarchical_peer_synthesis_incomplete",
     "incomplete_fragment_answers", "awaiting_fragments_before_peer_synthesis"))
@@ -788,7 +805,7 @@ def observer_invariant_reason(error):
     return OBSERVER_INVARIANT_REASONS.get(str(error)) if type(error) is ValueError else None
 
 
-def closed_rpc_events(path, baseline, query_code):
+def closed_event_counts(path, baseline, query_code, event_groups):
     require(type(baseline) is int and baseline > 0 and type(query_code) is int and 0 <= query_code <= 255,
             "invalid RPC event observation arguments")
     if query_code != 0:
@@ -798,9 +815,7 @@ def closed_rpc_events(path, baseline, query_code):
         require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 262144
                 and stat.S_IMODE(info.st_mode) == 0o600 and info.st_uid == os.geteuid(), "invalid private RPC event file")
         records = []
-        counts = dict.fromkeys(sorted(RPC_EVENT_CODES), 0)
-        discovery_counts = dict.fromkeys(sorted(DISCOVERY_FAILURE_EVENT_CODES), 0)
-        provider_counts = dict.fromkeys(sorted(PROVIDER_LIFECYCLE_EVENT_CODES), 0)
+        counters = {field: dict.fromkeys(sorted(events), 0) for field, events in event_groups.items()}
         for line in path.read_text(encoding="ascii").splitlines():
             match = re.fullmatch(r"([0-9]{1,20})\tlevel=([0-9])\tevent=([A-Z0-9_]{1,96})\tsession=[0-9a-f]{0,64}\tpath=(?:-|[0-9]{1,10})", line)
             require(match is not None, "invalid bounded RPC event record")
@@ -808,19 +823,62 @@ def closed_rpc_events(path, baseline, query_code):
             require(timestamp > 0 and (not records or timestamp >= records[-1]), "RPC event clock regressed")
             records.append(timestamp)
             if timestamp > baseline:
-                for group in (counts, discovery_counts, provider_counts):
+                for group in counters.values():
                     if match[3] in group:
                         group[match[3]] += 1
         require(len(records) <= 1000, "RPC event ring exceeded")
         return dict(state="valid", baseline_unix_ms=baseline, limit=1000, records=len(records),
-            window_covers_baseline=bool(records) and records[0] <= baseline,
-            matching_failures=sum(counts.values()), counts=counts,
-            discovery_failure_events=sum(discovery_counts.values()), discovery_counts=discovery_counts,
-            provider_lifecycle_counts=provider_counts)
+            window_covers_baseline=bool(records) and records[0] <= baseline, **counters)
     except FileNotFoundError:
         return dict(state="absent")
     except (OSError, ValueError, UnicodeError):
         return dict(state="invalid")
+
+
+def closed_rpc_events(path, baseline, query_code):
+    value = closed_event_counts(path, baseline, query_code, dict(
+        counts=RPC_EVENT_CODES, discovery_counts=DISCOVERY_FAILURE_EVENT_CODES,
+        provider_lifecycle_counts=PROVIDER_LIFECYCLE_EVENT_CODES))
+    if value["state"] == "valid":
+        value.update(matching_failures=sum(value["counts"].values()),
+                     discovery_failure_events=sum(value["discovery_counts"].values()))
+    return value
+
+
+def closed_mail_control(work, query_code):
+    try:
+        peers = read(work / "a01-expected-peers.json", 16384)
+        known = {peers[relay]: relay for relay in MAIL_RELAYS}
+        require(len(known) == len(MAIL_RELAYS) and all(isinstance(peer, str) and peer for peer in known),
+                "invalid fixture relay mapping")
+        initial = known[read(work / "agent-jobs-layout.json", 16384)["control_relay_peer_id"]]
+        if query_code != 0:
+            return dict(state="query_failed", initial_relay=initial)
+        current = read(work / f"{MAIL_NAME}-current-control.private", 16384)["control_relay_peer_id"]
+        require(isinstance(current, str), "invalid current control observation")
+        if not current:
+            return dict(state="no_current_control", initial_relay=initial)
+        if current not in known:
+            return dict(state="outside_fixture", initial_relay=initial)
+        return dict(state="observed", initial_relay=initial, current_relay=known[current],
+                    initial_control_matches_current=known[current] == initial)
+    except (OSError, KeyError, TypeError, ValueError):
+        return dict(state="invalid")
+
+
+def mail_route_diagnostic(work, baseline, control_query_code, relay_query_codes):
+    JOBS["guest_work"](work)
+    require(len(relay_query_codes) == len(MAIL_RELAYS) and 0 <= control_query_code <= 255,
+            "invalid Mail relay diagnostic query status")
+    groups = dict(exact_lookup_counts=EXACT_LOOKUP_EVENT_CODES,
+        discovery_counts=DISCOVERY_FAILURE_EVENT_CODES - EXACT_LOOKUP_EVENT_CODES,
+        provider_lifecycle_counts=PROVIDER_LIFECYCLE_EVENT_CODES)
+    relays = {
+        relay: closed_event_counts(work / f"{MAIL_NAME}-{relay}-events.private", baseline, code, groups)
+        for relay, code in zip(MAIL_RELAYS, relay_query_codes, strict=True)
+    }
+    write(work / f"{MAIL_NAME}-route-diagnostic.json", dict(version=1,
+        control_at_collection=closed_mail_control(work, control_query_code), relays=relays))
 
 
 def closed_preselection_events(path):
@@ -1723,6 +1781,8 @@ def main(args):
         observe(Path(args[1]), int(args[2]))
     elif len(args) == 6 and args[0] == "diagnostic":
         diagnostic(Path(args[1]), int(args[2]), int(args[3]), int(args[4]), int(args[5]))
+    elif NAME == MAIL_NAME and len(args) == 4 + len(MAIL_RELAYS) and args[0] == "route-diagnostic":
+        mail_route_diagnostic(Path(args[1]), int(args[2]), int(args[3]), tuple(map(int, args[4:])))
     elif len(args) == 3 and args[0] == "collect":
         collect(Path(args[1]), args[2])
     elif len(args) == 3 and args[0] == "evidence":

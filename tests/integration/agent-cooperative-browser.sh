@@ -16,6 +16,25 @@ agent_cooperative_browser_python() {
     python3 -B "$source_directory/tests/integration/agent-cooperative-browser.py" "$@"
 }
 
+agent_cooperative_mail_route_diagnostic() {
+    cooperative_control_status=0
+    timeout --signal=TERM --kill-after=2s 5s "$binary_directory/volparossa" \
+        --control-socket "$WORK/runtime-client/control/agent.sock" content status \
+        >"$WORK/$cooperative_proof_name-current-control.private" 2>/dev/null \
+        || cooperative_control_status=$?
+    set --
+    for cooperative_relay in relay0 relay1 relay2 relay3 relay4 relay5; do
+        cooperative_relay_status=0
+        timeout --signal=TERM --kill-after=2s 5s "$binary_directory/volparossa" \
+            --control-socket "$WORK/runtime-$cooperative_relay/control/agent.sock" logs --limit 1000 \
+            >"$WORK/$cooperative_proof_name-$cooperative_relay-events.private" 2>/dev/null \
+            || cooperative_relay_status=$?
+        set -- "$@" "$cooperative_relay_status"
+    done
+    agent_cooperative_browser_python route-diagnostic "$WORK" "$provider_baseline_ms" \
+        "$cooperative_control_status" "$@"
+}
+
 agent_cooperative_browser_run() {
     PHASE=$cooperative_proof_name-provision
     cooperative_root=$jobs_root/browser
@@ -130,6 +149,9 @@ agent_cooperative_browser_run() {
     agent_cooperative_browser_python diagnostic "$WORK" "$cooperative_browser_status" "$cooperative_observer_status" \
         "$provider_baseline_ms" "$cooperative_rpc_query_status" \
         || fail COOPERATIVE_BROWSER_DIAGNOSTIC_FAILED
+    if [ "$cooperative_proof_name" = agent-cooperative-mail ]; then
+        agent_cooperative_mail_route_diagnostic || printf '%s\n' 'Mail relay diagnostics unavailable' >&2
+    fi
     [ "$cooperative_observer_status" -eq 0 ] || fail COOPERATIVE_BROWSER_PEER_PROOF_FAILED
     [ "$cooperative_browser_status" -eq 0 ] || fail COOPERATIVE_BROWSER_PANEL_FAILED
     if [ "$cooperative_proof_name" = agent-cooperative-browser ]; then

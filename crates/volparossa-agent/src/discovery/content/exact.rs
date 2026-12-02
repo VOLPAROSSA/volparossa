@@ -42,11 +42,15 @@ impl DiscoveryRuntime {
         let Ok(nonce) = <[u8; 32]>::try_from(waiter.request.nonce()) else {
             return;
         };
-        if targets
+        let target_role_conflict = targets
             .iter()
-            .any(|peer| *peer == waiter.peer || peer == self.service.local_peer_id())
-            || self.content.pending() + targets.len() + 1 > MAX_PENDING
-        {
+            .any(|peer| *peer == waiter.peer || peer == self.service.local_peer_id());
+        if target_role_conflict || self.content.pending() + targets.len() + 1 > MAX_PENDING {
+            self.content.event(if target_role_conflict {
+                "CONTENT_EXACT_ADMISSION_TARGET_ROLE"
+            } else {
+                "CONTENT_EXACT_ADMISSION_QUEUE_FULL"
+            });
             self.send_empty_content_response(&waiter.request, waiter.channel);
             return;
         }
@@ -77,7 +81,13 @@ impl DiscoveryRuntime {
         let Some(job) = self.content.exact.jobs.get_mut(&key) else {
             return;
         };
-        if job.deadline <= Instant::now() || self.content.pending() >= MAX_PENDING {
+        let deadline_elapsed = job.deadline <= Instant::now();
+        if deadline_elapsed || self.content.pending() >= MAX_PENDING {
+            self.content.event(if deadline_elapsed {
+                "CONTENT_EXACT_DISPATCH_DEADLINE"
+            } else {
+                "CONTENT_EXACT_DISPATCH_QUEUE_FULL"
+            });
             self.finish_exact_content_peer(key, peer, None);
             return;
         }
@@ -94,12 +104,15 @@ impl DiscoveryRuntime {
                 self.content.event("CONTENT_EXACT_ADDRESS_QUERY_STARTED");
                 return;
             }
+            self.content.event("CONTENT_EXACT_ADDRESS_QUERY_REJECTED");
         } else if let Ok(id) = self
             .service
             .request_content_service(&peer, ContentServiceRequest::new())
         {
             self.content.exact.requests.insert(id, (key, peer));
             return;
+        } else {
+            self.content.event("CONTENT_EXACT_SERVICE_REQUEST_REJECTED");
         }
         self.finish_exact_content_peer(key, peer, None);
     }
@@ -123,6 +136,7 @@ impl DiscoveryRuntime {
             self.service
                 .request_content_service_resolved(id, result, ContentServiceRequest::new())
         } else {
+            self.content.event("CONTENT_EXACT_ADDRESS_QUERY_INVALID");
             let _ = self.service.finish_content_address_lookup(id);
             self.finish_exact_content_peer(key, peer, None);
             return true;
@@ -161,6 +175,13 @@ impl DiscoveryRuntime {
                 let offer = response.offer().filter(|bytes| {
                     *peer == expected && verify_provider(expected, bytes, unix_seconds()).is_ok()
                 });
+                if offer.is_none() {
+                    self.content.event(if response.offer().is_none() {
+                        "CONTENT_EXACT_OFFER_ABSENT"
+                    } else {
+                        "CONTENT_EXACT_OFFER_REJECTED"
+                    });
+                }
                 self.finish_exact_content_peer(key, expected, offer.map(<[u8]>::to_vec));
             }
             request_response::Event::OutboundFailure {
@@ -169,6 +190,19 @@ impl DiscoveryRuntime {
                 let Some((key, peer)) = self.content.exact.requests.remove(request_id) else {
                     return false;
                 };
+                self.content.event(match error {
+                    request_response::OutboundFailure::DialFailure => {
+                        "CONTENT_EXACT_RPC_DIAL_FAILED"
+                    }
+                    request_response::OutboundFailure::Timeout => "CONTENT_EXACT_RPC_TIMED_OUT",
+                    request_response::OutboundFailure::ConnectionClosed => {
+                        "CONTENT_EXACT_RPC_CONNECTION_CLOSED"
+                    }
+                    request_response::OutboundFailure::UnsupportedProtocols => {
+                        "CONTENT_EXACT_RPC_PROTOCOL_UNSUPPORTED"
+                    }
+                    request_response::OutboundFailure::Io(_) => "CONTENT_EXACT_RPC_IO_FAILED",
+                });
                 // A remembered address can become stale while a provider is offline. Resolve
                 // its exact node ID once within this same original bounded job, not a retry loop.
                 let resolve = matches!(error, request_response::OutboundFailure::DialFailure)
@@ -234,11 +268,14 @@ impl DiscoveryRuntime {
             .service
             .content_control_connection_is_current(&job.waiter.peer, job.waiter.connection)
         {
+            self.content
+                .event("CONTENT_EXACT_CONTROL_CONNECTION_CLOSED");
             return;
         }
         let now = unix_millis();
+        let within_deadline = job.deadline > Instant::now();
         let valid = accept
-            && job.deadline > Instant::now()
+            && within_deadline
             && self.roles.relay
             && self
                 .local_relay_snapshot
@@ -248,11 +285,23 @@ impl DiscoveryRuntime {
             job.offers
                 .into_iter()
                 .filter_map(|(peer, bytes)| {
-                    verify_provider(peer, &bytes, unix_seconds()).ok()?;
-                    ContentProviderOffer::new(peer, bytes).ok()
+                    let offer = verify_provider(peer, &bytes, unix_seconds())
+                        .ok()
+                        .and_then(|_| ContentProviderOffer::new(peer, bytes).ok());
+                    if offer.is_none() {
+                        self.content.event("CONTENT_EXACT_OFFER_RECHECK_REJECTED");
+                    }
+                    offer
                 })
                 .collect()
         } else {
+            if accept {
+                self.content.event(if within_deadline {
+                    "CONTENT_EXACT_LOOKUP_AUTHORITY_REJECTED"
+                } else {
+                    "CONTENT_EXACT_LOOKUP_DEADLINE"
+                });
+            }
             Vec::new()
         };
         if let Ok(response) = ContentDiscoveryResponse::new(&job.waiter.request, offers) {
@@ -272,6 +321,7 @@ impl DiscoveryRuntime {
             .filter_map(|(key, job)| (job.deadline <= now).then_some(*key))
             .collect();
         for key in expired {
+            self.content.event("CONTENT_EXACT_LOOKUP_DEADLINE");
             self.finish_exact_content_lookup(key, false);
         }
     }
@@ -291,6 +341,8 @@ impl DiscoveryRuntime {
             })
             .collect();
         for key in closed {
+            self.content
+                .event("CONTENT_EXACT_CONTROL_CONNECTION_CLOSED");
             self.finish_exact_content_lookup(key, false);
         }
     }
@@ -298,6 +350,8 @@ impl DiscoveryRuntime {
     pub(super) fn invalidate_exact_content(&mut self) {
         let keys: Vec<_> = self.content.exact.jobs.keys().copied().collect();
         for key in keys {
+            self.content
+                .event("CONTENT_EXACT_LOOKUP_AUTHORITY_INVALIDATED");
             self.finish_exact_content_lookup(key, false);
         }
     }
@@ -498,6 +552,18 @@ mod tests {
                         .content
                         .events
                         .contains(&"CONTENT_DISCOVERY_RESPONSE_OFFER_REJECTED")
+                );
+                assert!(
+                    broker
+                        .content
+                        .events
+                        .contains(&"CONTENT_EXACT_OFFER_ABSENT")
+                );
+                assert!(
+                    !broker
+                        .content
+                        .events
+                        .contains(&"CONTENT_EXACT_OFFER_REJECTED")
                 );
             } else {
                 let offers = result.expect("fresh signed offers from both exact peers");

@@ -1045,6 +1045,58 @@ class CooperativeBrowserProof(unittest.TestCase):
             self.assertTrue(CHECK['DISCOVERY_FAILURE_EVENT_CODES'].isdisjoint(CHECK['RPC_EVENT_CODES']))
             self.assertTrue(CHECK['PROVIDER_LIFECYCLE_EVENT_CODES'].isdisjoint(CHECK['DISCOVERY_FAILURE_EVENT_CODES']))
 
+    def test_mail_relay_diagnostic_distinguishes_control_and_retained_exact_outcomes(self):
+        project = CHECK["mail_route_diagnostic"]
+        nodes = CHECK["MAIL_RELAYS"]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            peers = {node: f"PRIVATE_PEER_{node}" for node in nodes}
+            status_path = root / "agent-cooperative-mail-current-control.private"
+            (root / "a01-expected-peers.json").write_text(json.dumps(peers))
+            (root / "agent-jobs-layout.json").write_text(json.dumps({"control_relay_peer_id": peers["relay0"]}))
+            status_path.write_text(json.dumps({"control_relay_peer_id": peers["relay1"]}))
+
+            def event(stamp, code):
+                return f'{stamp}\tlevel=1\tevent={code}\tsession={"a" * 64}\tpath=2\n'
+
+            for relay, records in (
+                ("relay0", event(99, "CONTENT_EXACT_OFFER_ABSENT") + event(101, "CONTENT_EXACT_LOOKUP_DEADLINE")),
+                ("relay1", event(102, "CONTENT_EXACT_OFFER_ABSENT") + event(103, "PRIVATE_UNKNOWN_CODE")),
+                ("relay2", event(104, "CONTENT_EXACT_RPC_IO_FAILED")),
+            ):
+                path = root / f"agent-cooperative-mail-{relay}-events.private"
+                path.write_text(records)
+                path.chmod(0o600)
+            jobs = dict(CHECK["JOBS"], guest_work=lambda _work: None)
+            with mock.patch.dict(project.__globals__, JOBS=jobs):
+                project(root, 100, 0, (0, 0, 124, 0, 0, 0))
+            report = (root / "agent-cooperative-mail-route-diagnostic.json").read_text()
+            value = json.loads(report)
+            self.assertEqual(value["control_at_collection"], dict(
+                state="observed", initial_relay="relay0", current_relay="relay1", initial_control_matches_current=False))
+            self.assertEqual(tuple(value["relays"]), nodes)
+            first = value["relays"]["relay0"]
+            second = value["relays"]["relay1"]
+            self.assertTrue(first["window_covers_baseline"])
+            self.assertEqual(first["exact_lookup_counts"]["CONTENT_EXACT_OFFER_ABSENT"], 0)
+            self.assertEqual(first["exact_lookup_counts"]["CONTENT_EXACT_LOOKUP_DEADLINE"], 1)
+            self.assertFalse(second["window_covers_baseline"])
+            self.assertEqual(second["exact_lookup_counts"]["CONTENT_EXACT_OFFER_ABSENT"], 1)
+            self.assertEqual(value["relays"]["relay2"], dict(state="query_failed"))
+            self.assertEqual(value["relays"]["relay3"], dict(state="absent"))
+            self.assertNotIn("PRIVATE", report)
+            self.assertNotIn("a" * 64, report)
+            read_control = CHECK["closed_mail_control"]
+            for peer, state in ((peers["relay0"], "observed"), ("PRIVATE_UNKNOWN_PEER", "outside_fixture"),
+                                ("", "no_current_control"), (None, "invalid")):
+                status_path.write_text(json.dumps({"control_relay_peer_id": peer}))
+                control = read_control(root, 0)
+                self.assertEqual(control["state"], state)
+                if state == "observed":
+                    self.assertIs(control["initial_control_matches_current"], True)
+                self.assertNotIn("PRIVATE", json.dumps(control))
+            self.assertEqual(read_control(root, 124), dict(state="query_failed", initial_relay="relay0"))
+
     def test_coordinator_diagnostic_retains_only_closed_stage_and_cleanup_facts(self):
         value = dict(version=1, phase='tokenization', execution_ok=False,
             error_class='io_permission', rpc=None, local_cleanup_confirmed=False,
