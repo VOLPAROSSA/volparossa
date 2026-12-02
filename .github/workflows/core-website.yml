@@ -27,11 +27,33 @@ jobs:
     name: Validate static Core website
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      run_qa_tools: ${{ steps.dependencies.outputs.run_qa_tools }}
     steps:
       - name: Check out the event's exact source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
+      - id: dependencies
+        name: Detect changes to the website QA inputs on the exact PR merge
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA"
+          run_qa_tools=false
+          if git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- website/package.json website/package-lock.json \
+            website/.npmrc website/npm-shrinkwrap.json .github/workflows/core-website.yml; then
+            :
+          else
+            test "$?" -eq 1
+            run_qa_tools=true
+          fi
+          printf 'run_qa_tools=%s\n' "$run_qa_tools" >> "$GITHUB_OUTPUT"
       - name: Build a noindex preview without Core execution
         run: python3 website/build.py --output .volparossa-dev/website-preview/volparossa --preview
       - name: Check semantics, project paths, assets and content boundaries
@@ -46,15 +68,16 @@ jobs:
           retention-days: 7
 
   qa-tools:
-    name: Verify optional website QA tools
-    if: github.event_name == 'workflow_dispatch' && inputs.qa_tools
+    name: Verify website QA tools
+    needs: validate
+    if: (github.event_name == 'workflow_dispatch' && inputs.qa_tools) || (github.event_name == 'pull_request' && needs.validate.outputs.run_qa_tools == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     defaults:
       run:
         working-directory: website
     steps:
-      - name: Check out the dispatch's exact source
+      - name: Check out the exact tested source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
