@@ -99,20 +99,23 @@ class VmFailureDiagnostics(unittest.TestCase):
         recovery = SOURCE.split("retrieval_bound=600s\n", 1)[1].split(
             '\ntar -C "$output_directory" -xzf "$RUN_DIRECTORY/alpha-output.tar.gz"', 1)[0]
         script = "\n".join([
-            "set -eu", "expected_commit=" + "b" * 40, "scenario=wifi-link", "decoder_mode=historical-v1", "GUEST_STATUS=124",
+            "set -eu", "expected_commit=" + "b" * 40, "scenario=$2", "decoder_mode=historical-v1", "GUEST_STATUS=124",
             'output_directory=$1', 'RUN_DIRECTORY=$1', 'CONSOLE=$1/console.log',
             'ssh_bounded() { test "$1" = 30s || exit 99; return 1; }',
             'scp_from_bounded() { test "$1" = 30s || exit 99; return 1; }',
             function, "retrieval_bound=600s", recovery,
         ])
         (self.root / "console.log").write_text("bounded console\n")
-        outcome = subprocess.run(["sh", "-c", script, "test", str(self.root)],
-                                 capture_output=True, timeout=3, check=False)
-        self.assertEqual(outcome.returncode, 124, outcome.stderr)
-        report = json.loads((self.root / "vm-incomplete.json").read_text())
-        self.assertFalse(report["success"])
-        self.assertFalse(report["diagnostics"]["available"])
-        self.assertFalse(report["cleanup"]["verified"])
+        for scenario, stderr in (("wifi-link", b"bounded console\n"), ("agent-public-answer-facts", b"")):
+            with self.subTest(scenario=scenario):
+                outcome = subprocess.run(["sh", "-c", script, "test", str(self.root), scenario],
+                                         capture_output=True, timeout=3, check=False)
+                self.assertEqual(outcome.returncode, 124, outcome.stderr)
+                self.assertEqual(outcome.stderr, stderr)
+                report = json.loads((self.root / "vm-incomplete.json").read_text())
+                self.assertFalse(report["success"])
+                self.assertFalse(report["diagnostics"]["available"])
+                self.assertFalse(report["cleanup"]["verified"])
         self.assertIn('ssh_base() { ssh_bounded 2400s "$@"; }', SOURCE)
 
     def test_maintenance_keeps_exact_transition_and_phase_layouts(self):

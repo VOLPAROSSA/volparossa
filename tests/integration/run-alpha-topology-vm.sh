@@ -1044,10 +1044,6 @@ stop_qemu_child() {
     return 0
 }
 
-tail_vm_console() {
-    [ "$scenario" = agent-public-answer-facts ] || tail -c 131072 "$1"
-}
-
 copy_vm_console() {
     case $scenario in
         signal-backup|signal-backup-fragments|signal-mailbox|paired-mail|paired-mail-peers|agent-public-answer-facts) return 0 ;;
@@ -3255,12 +3251,18 @@ retrieve_incomplete_output() {
 
 ssh_attempt=0
 while [ "$ssh_attempt" -lt 240 ]; do
-    kill -0 "$QEMU_PID" 2>/dev/null || { tail_vm_console "$CONSOLE" >&2; exit 1; }
+    kill -0 "$QEMU_PID" 2>/dev/null || {
+        [ "$scenario" = agent-public-answer-facts ] || tail -c 131072 "$CONSOLE" >&2
+        exit 1
+    }
     if ssh_base true >/dev/null 2>&1; then break; fi
     sleep 1
     ssh_attempt=$((ssh_attempt + 1))
 done
-[ "$ssh_attempt" -lt 240 ] || { tail_vm_console "$CONSOLE" >&2; exit 1; }
+[ "$ssh_attempt" -lt 240 ] || {
+    [ "$scenario" = agent-public-answer-facts ] || tail -c 131072 "$CONSOLE" >&2
+    exit 1
+}
 ssh_base sudo -n cloud-init status --wait >/dev/null
 scp_to "$SOURCE_ARCHIVE" /home/vpci/source.tar.gz
 if [ "$scenario" = paired-mail ] || [ "$scenario" = paired-mail-peers ]; then scp_to "$paired_mail_bundle" /home/vpci/paired-mail-transfer.tar; fi
@@ -3464,7 +3466,7 @@ retrieval_bound=600s
 [ "$GUEST_STATUS" -eq 0 ] || retrieval_bound=30s
 if ! scp_from_bounded "$retrieval_bound" /home/vpci/alpha-output.tar.gz "$RUN_DIRECTORY/alpha-output.tar.gz"; then
     retrieve_incomplete_output || true
-    tail_vm_console "$CONSOLE" >&2
+    [ "$scenario" = agent-public-answer-facts ] || tail -c 131072 "$CONSOLE" >&2
     [ "$GUEST_STATUS" -ne 0 ] || GUEST_STATUS=1
     exit "$GUEST_STATUS"
 fi
