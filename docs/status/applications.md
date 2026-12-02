@@ -47,6 +47,16 @@ For the current checkpoints and open work, see the [implementation status](../IM
   The same Linux archive still matched the XPI and native host bytes.
   [Native timing trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/46982156289)
   · [Timing integration](https://github.com/VOLPAROSSA/volparossa/pull/501)
+- The concise-answer experiment at Core `9d321adb` used the same public source,
+  question, model and installed add-on as the measured trial. The native
+  report passed. Time from consent to the displayed answer was 5 minutes
+  and 27 seconds. Refinement used 6 jobs through depth three, compared with
+  16 jobs through depth four in the reference run. Total worker time across
+  jobs decreased from 971.3 to 382.7 seconds. The answer hash changed. An
+  independent semantic comparison on other public tasks remains open, and
+  the concise prompt remains an experiment.
+  [Exact comparison run](https://github.com/VOLPAROSSA/volparossa/actions/runs/46989127072)
+  · [Experiment](https://github.com/VOLPAROSSA/volparossa/pull/503)
 - Core `1518e5bb` displayed the peer answer and cancelled the second task
   before a `CUSTODY_ROUTE_CHANGED` failure. Core `6d03a3b0` stopped during
   the first task when the route sampler rejected an observation.
