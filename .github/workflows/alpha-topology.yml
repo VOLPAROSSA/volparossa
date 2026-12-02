@@ -1880,7 +1880,7 @@ jobs:
 
       - name: Verify the isolated public answer fact report
         id: public-answer-facts
-        if: always() && env.VOLPAROSSA_ALPHA_SCENARIO == 'agent-public-answer-facts'
+        if: always() && env.VOLPAROSSA_ALPHA_SCENARIO == 'agent-public-answer-facts' && env.VOLPAROSSA_ALPHA_OUTPUT != ''
         env:
           TOPOLOGY_EXIT_CODE: ${{ steps.topology.outputs.exit_code }}
         run: |
@@ -2572,15 +2572,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Upload the verified public answer fact report
-        if: always() && steps.public-answer-facts.outputs.verified == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: alpha-production-helper-topology-${{ github.run_id }}
-          path: ${{ env.VOLPAROSSA_ALPHA_OUTPUT }}/agent-public-answer-facts-smoke.json
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Upload bounded topology diagnostics
         if: always() && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-conversation' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-native-coding' && env.VOLPAROSSA_ALPHA_SCENARIO != 'transaction-abci' && env.VOLPAROSSA_ALPHA_SCENARIO != 'protected-quote' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-public-answer-facts'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -2590,6 +2581,15 @@ jobs:
             ${{ env.VOLPAROSSA_ALPHA_OUTPUT }}
             !${{ env.VOLPAROSSA_ALPHA_OUTPUT }}/package/*.deb
           if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload the verified public answer fact report
+        if: always() && steps.public-answer-facts.outputs.verified == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alpha-production-helper-topology-${{ github.run_id }}
+          path: ${{ env.VOLPAROSSA_ALPHA_OUTPUT }}/agent-public-answer-facts-smoke.json
+          if-no-files-found: error
           retention-days: 7
 
       - name: Upload bounded private conversation fixture evidence
