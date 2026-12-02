@@ -54,9 +54,9 @@ TASK_GRAPH_DECODER = {"implementation": "lm-format-enforcer", "version": "0.11.3
                       "dependencies": {"interegular": "0.3.3", "pydantic": "1.10.24"}}
 PRINCIPLE_CONTRACTS = ("principle_assessment_v1", "principle_review_v1")
 # Instruction provenance, not a claim that the model covered every requested part.
-ANSWER_PROMPT_REVISION = "public-source-parts-v1"
+ANSWER_PROMPT_REVISION = "public-source-parts-v2"
 ANSWER_INSTRUCTIONS = (" Answer every part of the question in order, without repeating points. "
-                       "Distinguish source-supported conclusions from missing evidence. "
+                       "Keep each answer short. Distinguish source-supported conclusions from missing evidence. "
                        "For any part the source cannot establish, say what is unknown and what evidence is missing.")
 # Complete original JSON envelope; individual text limits and the independent
 # 4096-byte escaped response wire limit remain unchanged.
