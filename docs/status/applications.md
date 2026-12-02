@@ -25,20 +25,24 @@ For the current checkpoints and open work, see the [implementation status](../IM
   endpoint, DNS and delivery verification.
   [Gateway trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/46960410903)
   · [Gateway boundary](https://github.com/VOLPAROSSA/volparossa-mail/blob/a448d361f35c8ed1e5d3df4be8c657dc8dd5a5e2/docs/external-smtp.md)
-- The separate public AI archive at Mail `2f9ad39b` was extracted and installed
-  in Thunderbird. Its trial verified consent, a rendered answer, cancellation
-  and profile cleanup with a synthetic broker. The artifact and both local
-  packages had SHA-256 `f3f3c74bc895ea4b00b6c7040bb7bcdf60003b0909fa1938a8f8ad4351de1db4`.
-  The package uses an owner-selected Core socket and explicitly approved public
-  text. [Native installation trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/46939219557)
-  · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/43)
-- On Core `1518e5bb` with Mail `fc781050`, two real peers completed 21 signed
-  jobs and two synthesis levels. Thunderbird displayed the independently
-  verified answer, then cancelled a second task while two workers were active.
-  The workers and owned state were removed. The topology reported
-  `CUSTODY_ROUTE_CHANGED` after the panel finished and route acceptance remains
-  open. [Native peer trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/46933622165)
-  · [Core proof and follow-up run](https://github.com/VOLPAROSSA/volparossa/pull/494)
+- Mail `4780d327` installed the separate public AI archive alongside the
+  paired alpha in native Thunderbird 157.0. The archive SHA-256 is
+  `f3f3c74bc895ea4b00b6c7040bb7bcdf60003b0909fa1938a8f8ad4351de1db4`.
+  The package uses a same-user Core service socket and explicitly approved
+  public text. Its XPI and native host matched the live peer trial byte for
+  byte. [Native installation trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/46964263506)
+- Core `caa4aa81` verified 21 signed peer jobs, two synthesis levels and the
+  answer displayed by Thunderbird. A second task was cancelled with two
+  active workers. The observer verified consent and worker cleanup. It tied
+  455 completed Exit TLS flows to the two observed protected route contexts.
+  Neither context reported a failed flow. The report verified complete cleanup
+  and identical host baselines. [Protected native trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/46973841558)
+  · [Exact Core integration](https://github.com/VOLPAROSSA/volparossa/pull/494)
+- Core `1518e5bb` displayed the peer answer and cancelled the second task
+  before a `CUSTODY_ROUTE_CHANGED` failure. Core `6d03a3b0` stopped during
+  the first task when the route sampler rejected an observation.
+  [Earlier native trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/46933622165)
+  · [Sampler failure](https://github.com/VOLPAROSSA/volparossa/actions/runs/46968562857)
 
 ## Development branches — 18 November 2026
 
