@@ -320,6 +320,9 @@ agent_jobs_setup() {
         >"$WORK/agent-jobs-publish.json" 2>"$WORK/agent-jobs-publish.err" || fail JOBS_PUBLICATION_FAILED
     jobs_publisher=$(jq -er '.publisher_key_hex' "$WORK/agent-jobs-publish.json")
     agent_jobs_private publication "$jobs_source" >"$WORK/agent-jobs-source.json" || fail JOBS_SOURCE_HASH_FAILED
+    if [ "${agent_cooperative_mail:-no}" = yes ]; then
+        agent_cooperative_browser_provision
+    fi
     if [ "${agent_cooperative_browser_discovered:-no}" = yes ]; then
         # Unlike the full A01 scenario, agent-jobs skips its discovery barrier.
         # Wait for the real expected advertisements, not a favorable route draw.

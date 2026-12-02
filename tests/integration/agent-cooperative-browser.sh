@@ -35,7 +35,7 @@ agent_cooperative_mail_route_diagnostic() {
         "$cooperative_control_status" "$@"
 }
 
-agent_cooperative_browser_run() {
+agent_cooperative_browser_provision() {
     PHASE=$cooperative_proof_name-provision
     cooperative_root=$jobs_root/browser
     cooperative_state=$jobs_source/public-browser
@@ -66,6 +66,12 @@ agent_cooperative_browser_run() {
             || fail COOPERATIVE_BROWSER_OWNER_MODEL_FAILED
     done
     install -d -o "$AGENT_UID" -g "$AGENT_GID" -m 0700 "$cooperative_state"
+}
+
+agent_cooperative_browser_run() {
+    if [ "$cooperative_proof_name" != agent-cooperative-mail ]; then
+        agent_cooperative_browser_provision
+    fi
     cooperative_unit=volparossa-alpha-public-browser.service
     [ "$(unit_load_state "$cooperative_unit")" = not-found ] || fail COOPERATIVE_BROWSER_SERVICE_COLLISION
     jobs_units="$jobs_units $cooperative_unit"
