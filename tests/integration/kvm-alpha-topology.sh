@@ -3863,6 +3863,9 @@ write_config() {
         # advertisement. The native authorization chain binds this value to both service ledgers.
         printf 'routing:\n  client_minimum_upload_mbps: 8\n'
         printf '  client_minimum_download_mbps: 8\n'
+        if [ "$node" = client ] && [ "$agent_cooperative_mail" = yes ]; then
+            printf '  context_ttl_seconds: 900\n'
+        fi
         if [ "$scenario" = dns-cache ]; then
             # C05 deliberately uses its owned synthetic DNSSEC TCP/53 upstream. Keep
             # that existing backend explicit; native/private DNS has separate proofs.
