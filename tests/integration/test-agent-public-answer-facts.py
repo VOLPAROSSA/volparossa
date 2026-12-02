@@ -5,11 +5,14 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import tarfile
+import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 CHECK = runpy.run_path(str(HERE / "agent-public-answer-facts.py"))
+SMOKE = runpy.run_path(str(HERE / "agent-public-answer-facts-smoke.py"))
 WORKER = runpy.run_path(str(ROOT / "workers/volparossa-ml/worker.py"))
 CORPUS = CHECK["read_json"](HERE / "public-answer-facts.json", 16384)
 PINS = CHECK["read_json"](ROOT / "workers/volparossa-ml/model-pins-360m.json", 65536)
@@ -17,6 +20,56 @@ REVISION = "a" * 40
 
 
 class PublicAnswerFacts(unittest.TestCase):
+    def test_incomplete_collection_excludes_generic_logs_from_archive(self):
+        source = (HERE / "run-alpha-topology-vm.sh").read_text()
+        code = source.split("<<'GUEST_DIAGNOSTICS_PYTHON'\n", 1)[1].split("\nGUEST_DIAGNOSTICS_PYTHON", 1)[0]
+        module = dict(__name__="public_answer_facts_diagnostics")
+        exec(compile(code, "public_answer_facts_diagnostics", "exec"), module)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            home = root / "home"
+            published = home / "alpha-output"
+            published.mkdir(parents=True)
+            (home / "cargo-build.log").write_text("discarded driver output")
+            (home / "guest-phase.txt").write_text("agent-public-answer-facts\n")
+            (published / "current-phase").write_text("cli-build\n")
+            (published / "runner.stderr").write_text("discarded runner output")
+            (published / "host-state-before.json").write_text("{}")
+            archive = module["collect"](home, root / "opt", REVISION, "agent-public-answer-facts", 1,
+                                        cgroups=root / "cgroups", proc=root / "proc")
+            with tarfile.open(archive, "r:gz") as evidence:
+                self.assertEqual(set(evidence.getnames()), {
+                    "driver/guest-phase.txt", "published/current-phase", "vm-incomplete.json"})
+
+    def test_only_closed_failure_evidence_can_be_exported_without_passing(self):
+        report = dict(SMOKE["identity"](REVISION), success=False, phase="cli-build")
+        SMOKE["check_report"](report, REVISION, allow_failure=True)
+        with self.assertRaises(ValueError):
+            SMOKE["check_report"](report, REVISION)
+        for mutation in (dict(answer="private text"), dict(phase="unknown")):
+            with self.assertRaises(ValueError):
+                SMOKE["check_report"](dict(report, **mutation), REVISION, allow_failure=True)
+
+    def test_artifact_verifier_rejects_answer_text_and_mismatched_runtime_identity(self):
+        fixed_revision = SMOKE["FIXTURE_REVISION"]
+        model_sha = CHECK["files_identity"](CHECK["model_files"](PINS))
+        cases = [
+            dict(case=case["id"], dataset_sha256=hashlib.sha256(CHECK["dataset"](case, fixed_revision)).hexdigest(),
+                 answer_sha256="b" * 64, model_files_sha256=model_sha,
+                 prompt_revision=WORKER["ANSWER_PROMPT_REVISION"], generated_tokens=100, status="scored",
+                 fields=dict.fromkeys(case["expected"], "correct"))
+            for case in CORPUS["cases"]
+        ]
+        artifact = dict(SMOKE["identity"](REVISION), success=True, cases=cases,
+                        host_state={"before_sha256": "c" * 64, "after_sha256": "c" * 64})
+        SMOKE["check_report"](artifact, REVISION)
+        for mutation in (dict(answer="private text"), dict(model_files_sha256="0" * 64),
+                         dict(prompt_revision="different")):
+            changed = copy.deepcopy(artifact)
+            changed["cases"][0].update(mutation)
+            with self.assertRaises(ValueError):
+                SMOKE["check_report"](changed, REVISION)
+
     def test_exact_inputs_pass_the_real_worker_validator_without_reference_labels(self):
         for case in CORPUS["cases"]:
             with self.subTest(case=case["id"]):

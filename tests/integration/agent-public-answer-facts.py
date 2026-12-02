@@ -50,6 +50,14 @@ def dataset(case: dict, revision: str) -> bytes:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode() + b"\n"
 
 
+def model_files(pins: dict) -> dict:
+    return {entry["path"]: {"bytes": entry["bytes"], "sha256": entry["sha256"]} for entry in pins["files"]}
+
+
+def files_identity(files: dict) -> str:
+    return hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def scores(text: str, expected: dict) -> dict[str, str] | None:
     try:
         answer = json.loads(text, object_pairs_hook=no_duplicate_keys, parse_constant=reject_constant)
@@ -73,7 +81,7 @@ def assess(case: dict, revision: str, report: dict, pins: dict) -> dict:
     input_sha = hashlib.sha256(raw).hexdigest()
     identity = dict(sha256=input_sha, bytes=len(raw), visibility="public", license="GPL-3.0-only",
                     source_revision=revision, training_examples=0, heldout_examples=1, inference_examples=1)
-    files = {file["path"]: {"bytes": file["bytes"], "sha256": file["sha256"]} for file in pins["files"]}
+    files = model_files(pins)
     model = dict(id=pins["model_id"], revision=pins["revision"], files=files)
     supervisor = report["supervisor"]
     if (
@@ -107,9 +115,8 @@ def assess(case: dict, revision: str, report: dict, pins: dict) -> dict:
         or report["answer_prompt_revision"] not in ("public-source-parts-v1", "public-source-parts-v2")
     ):
         raise ValueError("invalid worker output metadata")
-    files_sha = hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     result = dict(case=case["id"], dataset_sha256=input_sha, answer_sha256=hashlib.sha256(text.encode()).hexdigest(),
-                  model_files_sha256=files_sha,
+                  model_files_sha256=files_identity(files),
                   prompt_revision=report["answer_prompt_revision"], generated_tokens=tokens)
     if stop == "token_limit":
         return dict(result, status="token_limit", fields=None)
