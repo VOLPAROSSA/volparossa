@@ -288,7 +288,7 @@ check_sha256 \
     c41ab6922715e7a2e9772b9b70c64024f6629dcdc6280b763eaefc3eb52c809f \
     third_party/rust/backport-regressions/src/resolver.rs
 check_sha256 \
-    965c606acf0c93d9a9d6b8415b3ae503185e8b3ec7eecf3d6251c9047cd14659 \
+    417cc34e97eeb942fcf1daa38570d6e4839f1ca20dde5c5d0191c516a513be32 \
     third_party/rust/backport-regressions/Cargo.lock
 pass 'isolated dependency-security regression harness and Rust-1.85-targeted lock match reviewed hashes'
 
