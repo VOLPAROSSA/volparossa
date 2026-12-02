@@ -13,11 +13,18 @@ For the current checkpoints and open work, see the [implementation status](../IM
   · [Routed delivery receipts](https://github.com/VOLPAROSSA/volparossa-mail/tree/bd8aa04a29bc250284da0ba2d6fe5883cd8d60de/docs/evidence)
 - The native owner trial at Mail `b8d92ed8` delivered a 922-byte ordinary SMTP
   message through loopback Stalwart with the paired add-on installed and
-  observed no paired delivery for that message. The same run exercised
-  mailbox restart, owner IMAPS and paired custody. An owner-operated Postfix
-  gateway is documented. Public MX, STARTTLS and gateway queue recovery need
-  deployment evidence. [Native owner trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/46936794225)
-  · [Gateway boundary](https://github.com/VOLPAROSSA/volparossa-mail/blob/bed86279384892f275f61a8e61d6582d40d27f3e/docs/external-smtp.md)
+  observed no paired delivery for that message. The normal native trial at
+  Mail `089a916e` repeated ordinary SMTP and paired custody and verified
+  automatic Stalwart restart with the same SQLite mailbox.
+  [Native owner trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/46936794225)
+  · [Mailbox lifecycle trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/46957270202)
+- The isolated gateway trial at Mail `3a1b6c36` used Postfix 3.10.13 on Debian 13.
+  It verified STARTTLS identity, rejected unknown and external recipients
+  before DATA, and delivered the queued message once after reopening the
+  same Stalwart mailbox. The separate public MX deployment needs a reachable
+  endpoint, DNS and delivery verification.
+  [Gateway trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/46960410903)
+  · [Gateway boundary](https://github.com/VOLPAROSSA/volparossa-mail/blob/a448d361f35c8ed1e5d3df4be8c657dc8dd5a5e2/docs/external-smtp.md)
 - The separate public AI archive at Mail `2f9ad39b` was extracted and installed
   in Thunderbird. Its trial verified consent, a rendered answer, cancellation
   and profile cleanup with a synthetic broker. The artifact and both local
