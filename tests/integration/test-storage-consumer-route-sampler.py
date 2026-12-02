@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 M = runpy.run_path(str(HERE / 'storage-consumer-route-sampler.py'))
 OLD = runpy.run_path(str(HERE / 'test-private-storage-log-sampler.py'))
 POLICY = dict(exit_peer_id='exit', relay_peers={f'relay{i}': f'r{i}' for i in range(3)})
+NO_CONTROL = b'{"control_relay_peer_id":""}'
 
 
 def routes(context, broker=0, *, reverse=False):
@@ -126,10 +127,17 @@ class ContextSampler(unittest.TestCase):
         coverage = M['Coverage'](10, POLICY)
         coverage.route(paths(a), status(0), paths(a))
         coverage.add(OLD['event'](9))
-        for before, after in ((b'', paths(b, 1)), (paths(a), paths(b, 1)), (paths(a), b'')):
-            coverage.route(before, b'{}', after, observe_transition=True)
+        for before, control, after in ((b'', NO_CONTROL, paths(b, 1)), (paths(a), status(1), paths(b, 1)),
+                                       (paths(a), NO_CONTROL, b''), (paths(a), NO_CONTROL, paths(a)),
+                                       (paths(b, 1), NO_CONTROL, paths(b, 1))):
+            coverage.route(before, control, after, observe_transition=True)
             self.assertIsNone(coverage.current_context)
             self.assertEqual(set(coverage.route_bindings), {a})
+        for control in (b'{}', b'{"control_relay_peer_id":null}', status(3)):
+            with self.assertRaises(ValueError):
+                coverage.route(b'', control, paths(b, 1), observe_transition=True)
+        with self.assertRaises(ValueError):
+            coverage.route(paths(a, 1), NO_CONTROL, paths(a, 1), observe_transition=True)
         coverage.add(OLD['event'](9) + OLD['event'](11, context=a) + OLD['event'](12, context=b))
         with self.assertRaises(ValueError):
             M['validate_summary'](coverage.report(True), 10, 2)
@@ -139,7 +147,7 @@ class ContextSampler(unittest.TestCase):
             with self.assertRaises(ValueError):
                 coverage.route(before, status(0), after, observe_transition=True)
         with self.assertRaises(ValueError):
-            coverage.route(b'', b'{}', paths(b).replace(b'exit=exit', b'exit=other'), observe_transition=True)
+            coverage.route(b'', NO_CONTROL, paths(b).replace(b'exit=exit', b'exit=other'), observe_transition=True)
         coverage.route(paths(b, 1), status(1), paths(b, 1), observe_transition=True)
         M['validate_summary'](coverage.report(True), 10, 2)
         M['validate_phase_route'](POLICY, selected(b, broker=1), coverage.report(True))
@@ -174,7 +182,7 @@ class ContextSampler(unittest.TestCase):
         initial = OLD['event'](9)
         middle = initial + OLD['event'](11, context=a)
         final = middle + OLD['event'](12, context=b)
-        replies = snapshot(a, 0, initial) + [paths(a), b'{}', paths(b, 1), middle] + snapshot(b, 1, final)
+        replies = snapshot(a, 0, initial) + [paths(a), NO_CONTROL, paths(a), middle] + snapshot(b, 1, final)
         ticks = iter((False, True))
         event = SimpleNamespace(wait=lambda _timeout: next(ticks), set=lambda: None)
         sampler_threads = SimpleNamespace(Event=lambda: event,
@@ -188,6 +196,22 @@ class ContextSampler(unittest.TestCase):
         self.assertEqual(query.call_count, 12)
         M['validate_phase_route'](POLICY, selected(a), coverage.report(True))
         M['validate_phase_route'](POLICY, selected(b, broker=1), coverage.report(True))
+
+    def test_explicit_control_absence_cannot_start_or_finish_native_capture(self):
+        context = 'a' * 32
+        initial = snapshot(context, 0, OLD['event'](9))
+        missing_control = [paths(context), NO_CONTROL, paths(context)]
+        for phase, prefix, expected_queries in (('initial', [], 3), ('final_drain', initial, 7)):
+            diagnostic = {}
+            replies = [SimpleNamespace(stdout=raw) for raw in prefix + missing_control]
+            with self.subTest(phase=phase), patch.object(M['subprocess'], 'run', side_effect=replies) as query:
+                with self.assertRaises(M['OLD']['SamplerFailure']):
+                    with M['capture']('/synthetic/core', '/synthetic/exit', 10, 0,
+                            client='/synthetic/client', policy=POLICY, diagnostic=diagnostic, observe_transitions=True):
+                        self.assertEqual(phase, 'final_drain')
+            self.assertEqual(query.call_count, expected_queries)
+            self.assertEqual((diagnostic['phase'], diagnostic['operation'], diagnostic['code']),
+                (phase, 'route_binding', 'no_control'))
 
     def test_busy_no_retry_and_process_output_never_exported(self):
         real_run = subprocess.run
@@ -242,16 +266,16 @@ class ContextSampler(unittest.TestCase):
 
     def test_actual_query_bounds_and_parsers_reject_without_starting_owner(self):
         a, b = 'a' * 32, 'b' * 32
-        for index, raw, expected_operation, expected_queries in (
-                (0, b'x' * 65537, 'paths_before', 1),
-                (1, b'x' * 65537, 'control_status', 2),
-                (2, b'x' * 65537, 'paths_after', 3),
-                (3, b'x' * (262144 + 1), 'exit_log_query', 4),
-                (0, b'PRIVATE MALFORMED', 'route_binding', 3),
-                (1, b'{"control_relay_peer_id":"PRIVATE"}', 'route_binding', 3),
-                (2, b'', 'route_binding', 3),
-                (2, paths(b), 'route_binding', 3),
-                (3, b'PRIVATE MALFORMED', 'coverage', 4)):
+        for index, raw, expected_operation, code, expected_queries in (
+                (0, b'x' * 65537, 'paths_before', 'invalid', 1),
+                (1, b'x' * 65537, 'control_status', 'invalid', 2),
+                (2, b'x' * 65537, 'paths_after', 'invalid', 3),
+                (3, b'x' * (262144 + 1), 'exit_log_query', 'invalid', 4),
+                (0, b'PRIVATE MALFORMED', 'route_binding', 'invalid_paths_before', 3),
+                (1, b'{"control_relay_peer_id":"PRIVATE"}', 'route_binding', 'invalid_control_status', 3),
+                (2, b'', 'route_binding', 'invalid_paths_after', 3),
+                (2, paths(b), 'route_binding', 'invalid', 3),
+                (3, b'PRIVATE MALFORMED', 'coverage', 'invalid', 4)):
             replies = snapshot(a, 0, OLD['event'](9)); replies[index] = raw
             diagnostic = {}
             with self.subTest(index=index, operation=expected_operation), \
@@ -261,7 +285,7 @@ class ContextSampler(unittest.TestCase):
                             client='/synthetic/client', policy=POLICY, diagnostic=diagnostic, observe_transitions=True):
                         self.fail('invalid observation admitted owner')
             self.assertEqual(query.call_count, expected_queries)
-            self.assertEqual((diagnostic['operation'], diagnostic['code']), (expected_operation, 'invalid'))
+            self.assertEqual((diagnostic['operation'], diagnostic['code']), (expected_operation, code))
             self.assertNotIn('PRIVATE', repr(diagnostic) + str(failure.exception))
 
     def test_parse_time_is_in_same_sample_budget(self):
@@ -328,7 +352,8 @@ class ContextSampler(unittest.TestCase):
         M['validate_diagnostic'](original)
         for change in (dict(version=True), dict(kind='PRIVATE'), dict(phase='PRIVATE'),
                 dict(operation='PRIVATE'), dict(code='PRIVATE'), dict(samples=513),
-                dict(completed=512001), dict(failed=-1), dict(raw='PRIVATE')):
+                dict(completed=512001), dict(operation='coverage', code='no_control'),
+                dict(failed=-1), dict(raw='PRIVATE')):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 M['validate_diagnostic']({**original, **change})
 

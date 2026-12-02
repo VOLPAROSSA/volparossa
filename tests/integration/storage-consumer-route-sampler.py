@@ -24,11 +24,18 @@ MAX_REPLY = 65536
 PHASES = ('initial', 'sampling', 'final_drain')
 OPERATIONS = ('paths_before', 'control_status', 'paths_after', 'route_binding',
     'exit_log_query', 'coverage', 'completion')
-CODES = ('timeout', 'process', 'local_io', 'invalid', 'deadline')
+ROUTE_CODES = ('invalid_paths_before', 'invalid_paths_after', 'invalid_control_status', 'no_control')
+CODES = ('timeout', 'process', 'local_io', 'invalid', 'deadline', *ROUTE_CODES)
 
 
 class SampleDeadline(ValueError):
     """The same single sample budget, including parsing, was exhausted."""
+
+
+class RouteObservationError(ValueError):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
 
 
 def before_deadline(deadline):
@@ -59,7 +66,7 @@ def path_observation(raw, policy):
     OLD['validate_route_scope'](scope)
     require(all(p['relay_peer_id'] in policy['relay_peers'].values() for p in paths))
     context = OLD['selected_context'](raw, scope)
-    require(context is not None)  # Retirement/busy is a failed observation, not a retry.
+    require(context is not None)
     return context, scope
 
 
@@ -78,6 +85,8 @@ def control_observation(raw, policy):
     # route-controller field is retained; no payload, endpoint or log is copied.
     require(type(value) is dict and type(value.get('control_relay_peer_id')) is str)
     peer = value['control_relay_peer_id']
+    if peer == '':
+        return None
     require(peer in policy['relay_peers'].values())
     return peer
 
@@ -105,19 +114,29 @@ class Coverage(OLD['Coverage']):
             for i, role in enumerate(BROKERS[:2])]))
 
     def route(self, before, status, after, *, observe_transition=False):
-        left = None if observe_transition and before == b'' else path_observation(before, self.policy)
-        right = None if observe_transition and after == b'' else path_observation(after, self.policy)
-        if observe_transition and (left is None or right is None or left[0] != right[0]):
-            for observation in (left, right):
-                if observation is not None:
-                    context, scope = observation
-                    retained = self.route_bindings.get(context)
-                    require(retained is None or retained['scope'] == scope)
+        code = 'invalid_paths_before'
+        try:
+            left = None if observe_transition and before == b'' else path_observation(before, self.policy)
+            code = 'invalid_paths_after'
+            right = None if observe_transition and after == b'' else path_observation(after, self.policy)
+            code = 'invalid_control_status'
+            broker = control_observation(status, self.policy)
+        except (ValueError, TypeError, KeyError, RecursionError) as error:
+            raise RouteObservationError(code) from error
+        for observation in (left, right):
+            if observation is not None:
+                context, scope = observation
+                retained = self.route_bindings.get(context)
+                require(retained is None or retained['scope'] == scope)
+        # The content route may have expired while Paths still projects its
+        # old legs. A periodic sample can keep log overlap without binding it.
+        if observe_transition and (broker is None or left is None or right is None or left[0] != right[0]):
             self.current_context = None
             return
         require(left == right)
+        if broker is None:
+            raise RouteObservationError('no_control')
         context, scope = left
-        broker = control_observation(status, self.policy)
         binding = dict(route_context_id=context, control_relay_peer_id=broker, scope=scope)
         validate_route(binding, self.policy)
         if context in self.route_bindings:
@@ -170,7 +189,8 @@ def validate_diagnostic(value):
     require(type(value) is dict and set(value) == {'version', 'kind', 'phase', 'operation', 'code',
         'samples', 'completed', 'failed'} and type(value['version']) is int and value['version'] == 1
         and value['kind'] == 'consumer-route-sampler-failure' and value['phase'] in PHASES
-        and value['operation'] in OPERATIONS and value['code'] in CODES)
+        and value['operation'] in OPERATIONS and value['code'] in CODES
+        and (value['code'] not in ROUTE_CODES or value['operation'] == 'route_binding'))
     require(all(type(value[k]) is int and 0 <= value[k] <= OLD['MAX_SAMPLES'] * OLD['LIMIT']
         for k in ('samples', 'completed', 'failed')) and value['samples'] <= OLD['MAX_SAMPLES'])
 
@@ -219,6 +239,7 @@ def capture(binary, socket, baseline, minimum, *, client, policy, diagnostic=Non
             before_deadline(deadline)
         except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.SubprocessError) as error:
             code = ('deadline' if isinstance(error, SampleDeadline) else
+                error.code if isinstance(error, RouteObservationError) else
                 'timeout' if isinstance(error, subprocess.TimeoutExpired) else
                 'process' if isinstance(error, subprocess.SubprocessError) else
                 'local_io' if isinstance(error, OSError) else 'invalid')
