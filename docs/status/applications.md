@@ -38,6 +38,15 @@ For the current checkpoints and open work, see the [implementation status](../IM
   Neither context reported a failed flow. The report verified complete cleanup
   and identical host baselines. [Protected native trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/46973841558)
   · [Exact Core integration](https://github.com/VOLPAROSSA/volparossa/pull/494)
+- Core `753d0c2f` repeated the protected Mail trial with worker timing from
+  the verified terminal receipts. Thunderbird displayed the answer 17 minutes
+  and 5 seconds after consent. Across completed jobs, worker elapsed time
+  summed to 140.5 seconds for the two original fragments, 722.9 seconds for
+  the 16 refinement jobs and 107.9 seconds for the three synthesis jobs.
+  Refinement accounted for about 74% of the sum. Peer work can overlap.
+  The same Linux archive still matched the XPI and native host bytes.
+  [Native timing trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/46982156289)
+  · [Timing integration](https://github.com/VOLPAROSSA/volparossa/pull/501)
 - Core `1518e5bb` displayed the peer answer and cancelled the second task
   before a `CUSTODY_ROUTE_CHANGED` failure. Core `6d03a3b0` stopped during
   the first task when the route sampler rejected an observation.
