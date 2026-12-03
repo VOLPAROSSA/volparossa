@@ -69,6 +69,10 @@ bootstrap() {
     "$candidate/install" "$@"
 }
 
+confirm_install() {
+    printf 'y\n' | bootstrap "$1" --install
+}
+
 stage=clean-preview
 bootstrap "$mail" >"$work/preview"
 grep -q '^Inst volparossa ' "$work/preview"
@@ -99,7 +103,7 @@ dpkg --purge volparossa >/dev/null
 
 stage=clean-installed-core
 rm "$work/refusal"
-bootstrap "$mail" --install
+confirm_install "$mail"
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = 'install ok installed 0.1.0-1'
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-private-dns-worker)" = 'install ok installed 0.1.0-1'
 test "$(dpkg-query -W -f='${Status}' volparossa-fixture-mail)" = 'install ok installed'
@@ -110,14 +114,14 @@ printf '%s\n' 'sed -i "/^Package: volparossa\$/,/^\$/{s/^Version: 0.1.0-1\$/Vers
     >"$work/commit-interleaving"
 printf 'DPkg::Pre-Install-Pkgs {"/bin/sh %s";};\n' "$work/commit-interleaving" \
     >/etc/apt/apt.conf.d/99volparossa-interleaving
-if bootstrap "$cloud" --install >"$work/refusal" 2>&1; then exit 1; fi
+if confirm_install "$cloud" >"$work/refusal" 2>&1; then exit 1; fi
 grep -q 'changed while waiting for APT' "$work/refusal"
 rm /etc/apt/apt.conf.d/99volparossa-interleaving
 cp "$work/status-before" /var/lib/dpkg/status
 require_absent volparossa-fixture-cloud
 stage=second-application
 rm "$work/refusal"
-bootstrap "$cloud" --install
+confirm_install "$cloud"
 test "$(dpkg-query -W -f='${Status}' volparossa-fixture-cloud)" = 'install ok installed'
 dpkg --purge volparossa-fixture-mail volparossa-fixture-cloud >/dev/null
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = 'install ok installed 0.1.0-1'
