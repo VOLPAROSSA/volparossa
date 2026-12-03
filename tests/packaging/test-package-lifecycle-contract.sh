@@ -19,12 +19,22 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+version_tool=$repository/packaging/debian/version.sh
+install -d "$temporary/source/packaging/debian"
+printf '%s\n' '[package]' 'version = "9.9.9"' '[workspace.package]' \
+    'version = "0.2.3"' '[workspace.dependencies]' >"$temporary/source/Cargo.toml"
+printf '%s\n' 5 >"$temporary/source/packaging/debian/revision"
+test "$(sh "$version_tool" "$temporary/source")" = 0.2.3-5
+for rejected in 0 05 -5 '5/..' '5+replace'; do
+    printf '%s\n' "$rejected" >"$temporary/source/packaging/debian/revision"
+    if sh "$version_tool" "$temporary/source" >/dev/null 2>&1; then exit 1; fi
+done
+
 "$lifecycle" --preview >"$temporary/preview"
 grep -F 'PREVIEW ONLY: no package, service, account, file or network state was changed.' \
     "$temporary/preview" >/dev/null
 grep -F 'agent_control_socket=/run/volparossa/control/agent.sock' "$lifecycle" >/dev/null
-# Definition, fresh install, optional private-DNS probe restoration, and upgrade.
-[ "$(grep -Fc 'wait_agent_control_socket' "$lifecycle")" -eq 4 ]
+[ "$(grep -Fc 'wait_agent_control_socket' "$lifecycle")" -eq 5 ]
 [ "$(grep -Fc -- "--control-socket \"\$agent_control_socket\" status" "$lifecycle")" -eq 1 ]
 grep -F '/usr/bin/timeout --signal=KILL 0.2s' "$lifecycle" >/dev/null
 grep -F 'volparossa-agent control socket did not become ready' "$lifecycle" >/dev/null

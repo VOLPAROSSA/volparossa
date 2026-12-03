@@ -107,6 +107,7 @@ test "$(systemd-detect-virt)" = kvm
 [ -z "$(find "$output_directory" -mindepth 1 -maxdepth 1 -print -quit)" ] || exit 64
 [ "$(dpkg-deb -f "$package_path" Package)" = volparossa ] || exit 64
 [ "$(dpkg-deb -f "$package_path" Architecture)" = amd64 ] || exit 64
+[ "$(dpkg-deb -f "$package_path" Provides)" = 'volparossa-core-apps (= 1)' ] || exit 64
 package_version=$(dpkg-deb -f "$package_path" Version)
 case $package_version in ''|*[!0-9A-Za-z.+:~_-]*) exit 64 ;; esac
 if dpkg-query -W -f='${Status}\n' volparossa 2>/dev/null | grep -Fx \
@@ -130,7 +131,8 @@ cleanup() {
     if [ "$finished" != yes ]; then
         systemctl stop volparossa-agent.service volparossa-mpquic.service \
             volparossa-helper.service >/dev/null 2>&1 || true
-        env DEBIAN_FRONTEND=noninteractive dpkg --remove volparossa >/dev/null 2>&1 || true
+        env DEBIAN_FRONTEND=noninteractive dpkg --remove \
+            volparossa-lifecycle-app-a volparossa-lifecycle-app-b volparossa >/dev/null 2>&1 || true
         rm -f -- /var/lib/volparossa/.lifecycle-identity-passphrase \
             /etc/credstore.encrypted/identity-passphrase 2>/dev/null || true
         rm -rf --one-file-system -- /var/lib/volparossa/lifecycle-policy 2>/dev/null || true
@@ -169,6 +171,21 @@ network_after=$run_directory/network.after
 snapshot_network "$network_before"
 package_sha256=$(sha256sum "$package_path" | awk '{ print $1 }')
 
+for app in volparossa-lifecycle-app-a volparossa-lifecycle-app-b; do
+    app_root=$run_directory/$app
+    install -d "$app_root/DEBIAN"
+    printf '%s\n' "Package: $app" 'Version: 1' 'Architecture: all' \
+        'Maintainer: VOLPAROSSA contributors' 'Depends: volparossa, volparossa-core-apps (= 1)' \
+        'Description: disposable shared Core dependency fixture' >"$app_root/DEBIAN/control"
+    dpkg-deb --root-owner-group --build "$app_root" "$run_directory/$app.deb" >/dev/null
+done
+app_a=$run_directory/volparossa-lifecycle-app-a.deb
+app_b=$run_directory/volparossa-lifecycle-app-b.deb
+apt-get --simulate --no-remove --no-install-recommends install \
+    "$package_path" "$app_a" >"$run_directory/fresh-app.plan"
+grep -q '^Inst volparossa ' "$run_directory/fresh-app.plan"
+grep -q '^Inst volparossa-lifecycle-app-a ' "$run_directory/fresh-app.plan"
+
 # Exercise a real dpkg upgrade rather than treating a fresh installation as sufficient.
 old_root=$run_directory/old-root
 old_package=$run_directory/volparossa-old.deb
@@ -177,6 +194,7 @@ old_version=${package_version}~volparossa.lifecycle1
 dpkg --compare-versions "$old_version" lt "$package_version"
 awk -v version="$old_version" '
     BEGIN { replaced = 0 }
+    /^Provides: / { next }
     /^Version: / {
         if (replaced != 0) exit 65
         print "Version: " version
@@ -192,6 +210,10 @@ dpkg-deb --root-owner-group --build "$old_root" "$old_package" >/dev/null
 env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
     "$old_package" >/dev/null
 test "$(dpkg-query -W -f='${Version}' volparossa)" = "$old_version"
+if apt-get --simulate --no-remove install "$app_a" >/dev/null 2>&1; then
+    printf '%s\n' 'APT unexpectedly accepted the app with Core lacking the advertised contract.' >&2
+    exit 1
+fi
 for unit in volparossa-helper.service volparossa-mpquic.service volparossa-agent.service; do
     test "$(systemctl is-enabled "$unit" 2>/dev/null || true)" = disabled
     if systemctl is-active --quiet "$unit"; then exit 1; fi
@@ -359,6 +381,19 @@ wait_agent_control_socket
 jq -e 'all(.checks[]; .status != "fail")' \
     "$output_directory/doctor-after-upgrade.json" >/dev/null
 
+agent_pid=$(systemctl show --property=MainPID --value volparossa-agent.service)
+installed_core=$(sha256sum /usr/bin/volparossa)
+env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends --no-remove "$app_a" >/dev/null
+env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends --no-remove "$app_b" >/dev/null
+env DEBIAN_FRONTEND=noninteractive apt-get remove --yes volparossa-lifecycle-app-a >/dev/null
+test "$(dpkg-query -W -f='${Status}' volparossa-lifecycle-app-b)" = 'install ok installed'
+env DEBIAN_FRONTEND=noninteractive apt-get remove --yes volparossa-lifecycle-app-b >/dev/null
+test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = "install ok installed $package_version"
+test "$(sha256sum /usr/bin/volparossa)" = "$installed_core"
+test "$(sha256sum /var/lib/volparossa/identity.key | awk '{ print $1 }')" = "$identity_before"
+test "$(systemctl show --property=MainPID --value volparossa-agent.service)" = "$agent_pid"
+wait_agent_control_socket
+
 # Removal itself must stop active services; do not pre-stop them here.
 env DEBIAN_FRONTEND=noninteractive apt-get remove --yes volparossa >/dev/null
 test "$(dpkg-query -W -f='${db:Status-Abbrev}' volparossa)" = 'rc '
@@ -395,6 +430,8 @@ jq -n \
           active_services: ["volparossa-helper.service", "volparossa-agent.service"],
           native_mpquic_roles_off_idle: true, identity_preserved: true},
         doctor_after_upgrade: true,
+        app_dependencies: {contract: 1, fresh_install_plan: true, missing_contract_rejected: true,
+          fixture_packages: 2, installed_core_preserved: true, running_core_preserved: true},
         uninstall: {active_services_stopped: true, package_files_absent: true, identity_preserved: true, config_preserved: true},
         network_state_unchanged: true,
         overall: "PASS"

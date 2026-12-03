@@ -42,7 +42,38 @@ Install both local packages together. APT resolves their Debian dependencies, in
 sudo apt install ./volparossa_*_amd64.deb ./volparossa-private-dns-worker_*_amd64.deb
 ```
 
+## Shared application installation
+
+The Debian 13 amd64 package `volparossa` provides the versioned dependency
+`volparossa-core-apps (= 1)`. An application package that uses this installation
+contract should depend on both `volparossa` and `volparossa-core-apps (= 1)`.
+The contract identifies the shared `/usr/bin/volparossa` and
+`/run/volparossa/control/agent.sock` layout and the operator access group
+`volparossa-users`. Apps still declare their feature requirements and verify
+their own connection to an initialized Core. The package contract does not
+redefine the control wire protocol.
+
+The application installer should first check for the configured `volparossa`
+package. Reuse a compatible installation and preserve its service, identity and
+configuration. If Core is absent, use the authorized Core package and its
+matching DNS worker in the same APT transaction as the application package.
+An installed incompatible or incompletely configured Core needs explicit
+operator action before changing the app or Core. Keep app setup in the user's
+normal context and leave Core participation and group changes to explicit
+operator setup.
+
+The development lifecycle test checks the APT plan for a clean installation,
+refuses a Core package without the capability and installs two dependency-only
+fixtures on the same live Core. Removing the fixtures must preserve the agent
+process, Core package, identity and control socket. Application installers and
+their trusted distribution inputs need their own acceptance.
+
 ## Building the packages
+
+Both builders use the workspace version and the same Debian revision from
+`packaging/debian/revision`. The two packages must have identical Debian
+versions. Advance the Debian revision before distributing changed binaries
+under the same workspace version.
 
 The disposable DNS guest also supports `build-deb.sh --stage-built BIN_DIR NATIVE_FILE`,
 with an explicit `VOLPAROSSA_PACKAGE_SOURCE_REVISION`. This development-only staging mode

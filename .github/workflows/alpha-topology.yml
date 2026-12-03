@@ -2234,7 +2234,9 @@ jobs:
             .service_start.native_mpquic_running == false and .service_start.native_mpquic_roles_off_idle == true and
             .upgrade.native_mpquic_roles_off_idle == true and
             .upgrade.active_services == ["volparossa-helper.service", "volparossa-agent.service"] and
-            .upgrade.active_processes_restarted == true and .uninstall.active_services_stopped == true' \
+            .upgrade.active_processes_restarted == true and .uninstall.active_services_stopped == true and
+            .app_dependencies == {contract: 1, fresh_install_plan: true, missing_contract_rejected: true,
+              fixture_packages: 2, installed_core_preserved: true, running_core_preserved: true}' \
             "$VOLPAROSSA_ALPHA_OUTPUT/private-unbound-package-lifecycle.json" >/dev/null
           test "$(sha256sum "$VOLPAROSSA_ALPHA_OUTPUT/host-state-before.json" | cut -d" " -f1)" = \
             "$(jq -r '.host_state.before_sha256' "$report")"
@@ -2877,6 +2879,8 @@ jobs:
             } and
             .fresh_install.services_enabled == false and
             .fresh_install.filesystem_contract == true and
+            .app_dependencies == {contract: 1, fresh_install_plan: true, missing_contract_rejected: true,
+              fixture_packages: 2, installed_core_preserved: true, running_core_preserved: true} and
             .doctor_before_upgrade == true and
             .service_start.helper == true and
             .service_start.native_mpquic_running == false and
@@ -2916,7 +2920,7 @@ jobs:
           sha256sum --check --strict -- "$name.sha256"
 
           version=$(dpkg-deb -f "$package" Version)
-          [[ "$version" =~ ^[0-9]+([.][0-9]+)*$ ]]
+          test "$version" = "$(sh "$GITHUB_WORKSPACE/packaging/debian/version.sh" "$GITHUB_WORKSPACE")"
           worker="volparossa-private-dns-worker_${version}_amd64.deb"
           source_dir="$VOLPAROSSA_ALPHA_OUTPUT/package"
           test -f "$source_dir/$worker" && test ! -L "$source_dir/$worker"
