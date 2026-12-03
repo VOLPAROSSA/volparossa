@@ -6,7 +6,7 @@ printf '%s\n' \
     'Private DNS preflight: disposable Debian 13 KVM only.' \
     'Installs the two exact SHA-checked libunbound 1.26.1 guest packages and root anchors.' \
     'Builds and installs the fixed native worker as its real companion .deb; no DNS listener.' \
-    'Full preflight also packages exact guest debug binaries and exercises install/start/upgrade/remove.' \
+    'Full preflight fetches locked amd64 license inputs, packages exact guest binaries and exercises the lifecycle.' \
     'Queries only iana.org, neverssl.com and dnssec-failed.org using genuine recursion.' \
     'Temporarily mounts an OS-positive hosts sentinel in a PRIVATE guest mount namespace.' \
     'Stops only the probe-owned native child through pidfd to verify timeout/cancel reaping.' \
@@ -46,6 +46,7 @@ if [ "${3:-}" = --provision-only ]; then
     printf '%s\n' 'Pinned private DNS worker provisioned in disposable guest; no resolution or reciprocal proof claimed.'
     exit 0
 fi
+cargo fetch --locked --target x86_64-unknown-linux-gnu
 CARGO_TARGET_DIR=/home/vpci/target SOURCE_DATE_EPOCH=0 VOLPAROSSA_PACKAGE_SOURCE_REVISION="$revision" \
     sh packaging/build-deb.sh --stage-built /home/vpci/target/debug /home/vpci/volparossa-mpquic
 install -d -m 0700 /home/vpci/private-unbound-package-lifecycle
