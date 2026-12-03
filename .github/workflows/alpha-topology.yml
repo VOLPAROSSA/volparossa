@@ -104,6 +104,10 @@ on:
         description: In alpha, attach the already tested Mail package to the running Core
         type: boolean
         default: false
+      mail_release:
+        description: In alpha, build and test the Core package without experimental compute for Mail
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -119,6 +123,15 @@ env:
   VOLPAROSSA_MAIL_UPDATE_PROFILE: ${{ inputs.scenario == 'content-custody-mail-scheduled' && 'scheduled' || 'staging' }}
 
 jobs:
+  mail-release-input:
+    if: inputs.mail_release && inputs.scenario != 'alpha'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - run: |
+          echo 'The Mail release package must run the full alpha package lifecycle.' >&2
+          exit 1
+
   native-browser-capacity:
     name: Measure Gecko workspace and unprivileged KVM
     if: inputs.scenario == 'browser-native-capacity'
@@ -175,7 +188,7 @@ jobs:
       contents: read
       actions: read
     name: ${{ (inputs.scenario == 'transaction-abci' || inputs.scenario == 'transaction-abci-bank') && 'Debian 13 KVM four-validator TEST interoperability' || 'Debian 13 KVM twelve-node smoke' }}
-    if: inputs.scenario != 'image-immich' && inputs.scenario != 'browser-native-capacity' && inputs.scenario != 'mail-offline-runtime'
+    if: (!inputs.mail_release || inputs.scenario == 'alpha') && inputs.scenario != 'image-immich' && inputs.scenario != 'browser-native-capacity' && inputs.scenario != 'mail-offline-runtime'
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.scenario == 'browser-native-source' && 360 || inputs.scenario == 'agent-native-coding' && 240 || inputs.scenario == 'agent-autonomous-aggregation' && 180 || (inputs.scenario == 'signal-backup' || inputs.scenario == 'signal-backup-fragments' || inputs.scenario == 'signal-mailbox' || inputs.scenario == 'private-storage-maintenance') && 150 || 120 }}
 
@@ -589,6 +602,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ runner.temp }}/volparossa-package-target
           VMP_BUILD_JOBS: 2
           VMP_RUN_TESTS: no
+          MAIL_RELEASE: ${{ inputs.mail_release }}
         run: |
           set -euo pipefail
           sudo env DEBIAN_FRONTEND=noninteractive apt-get -c "${{ steps.ubuntu_archive.outputs.config }}" install --yes --no-install-recommends \
@@ -596,8 +610,10 @@ jobs:
           protoc --version
           cargo fetch --locked
           source_date_epoch=$(git log -1 --format=%ct)
+          build_mode=--build
+          if [[ $MAIL_RELEASE == true ]]; then build_mode=--build-mail; fi
           SOURCE_DATE_EPOCH="$source_date_epoch" \
-            ./packaging/build-deb.sh --build
+            ./packaging/build-deb.sh "$build_mode"
           mapfile -t packages < <(find "$(pwd -P)/dist" -maxdepth 1 -type f \
             -name 'volparossa_*_amd64.deb' -print)
           test "${#packages[@]}" -eq 1
@@ -613,7 +629,7 @@ jobs:
 
           CARGO_TARGET_DIR="$RUNNER_TEMP/volparossa-package-target-rebuild" \
             SOURCE_DATE_EPOCH="$source_date_epoch" \
-            ./packaging/build-deb.sh --build
+            ./packaging/build-deb.sh "$build_mode"
           mapfile -t packages < <(find "$(pwd -P)/dist" -maxdepth 1 -type f \
             -name 'volparossa_*_amd64.deb' -print)
           test "${#packages[@]}" -eq 1
@@ -627,6 +643,24 @@ jobs:
           cmp -- "$first_package" "$package"
           printf 'Reproducible package SHA-256: %s\n' "$second_sha256"
           printf 'VOLPAROSSA_ALPHA_PACKAGE=%s\n' "$package" >>"$GITHUB_ENV"
+
+      - name: Verify the Mail Core package omits experimental compute
+        if: inputs.mail_release && inputs.scenario == 'alpha'
+        run: |
+          set -euo pipefail
+          probe=$(mktemp -d)
+          trap 'rm -rf -- "$probe"' EXIT
+          dpkg-deb --extract "$VOLPAROSSA_ALPHA_PACKAGE" "$probe"
+          cli="$probe/usr/bin/volparossa"
+          for command in compute 'content agent'; do
+            read -ra args <<< "$command"
+            if "$cli" "${args[@]}" --help >"$probe/refusal.log" 2>&1; then
+              printf 'Unexpectedly available experimental command: %s\n' "$command" >&2
+              exit 1
+            fi
+            grep -F 'unrecognized subcommand' "$probe/refusal.log"
+          done
+          "$cli" content --help | grep -F 'mailbox'
 
       - name: Require KVM and create output directory
         run: |

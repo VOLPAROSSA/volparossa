@@ -11,6 +11,11 @@ refuses to overwrite an existing candidate.
 SOURCE_DATE_EPOCH=1767225600 ./packaging/build-deb.sh --build
 ```
 
+Use `./packaging/build-deb.sh --build-mail` for the Mail package. It builds the CLI,
+agent and helper with the model compute feature disabled. Mailbox, custody, and
+private storage use the existing control protocol. The full `--build` profile
+continues to include compute.
+
 Private Unbound is the packaged Exit default. The core package requires the exact-version
 `volparossa-private-dns-worker` companion; the worker requires `libunbound8 >= 1.26.1`
 and `dns-root-data`, not the core or a standalone Unbound daemon. In a provisioned Debian 13 amd64

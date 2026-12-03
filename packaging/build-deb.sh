@@ -9,10 +9,11 @@ staged_binary_directory=
 staged_native_binary=
 usage() {
     printf '%s\n' \
-        'usage: packaging/build-deb.sh [--preview|--build]' \
+        'usage: packaging/build-deb.sh [--preview|--build|--build-mail]' \
         '       packaging/build-deb.sh --stage-built ABSOLUTE_BINARY_DIRECTORY ABSOLUTE_NATIVE_BINARY' \
         '' \
         'Preview is the non-writing default. --build performs the explicit non-root build.' \
+        '--build-mail builds the Mail core without model compute and quote services.' \
         '--stage-built packages existing exact-source development binaries; it is not a release build.' \
         'That mode requires VOLPAROSSA_PACKAGE_SOURCE_REVISION (40 lowercase hex characters).'
 }
@@ -23,6 +24,7 @@ case "$#" in
         case "$1" in
             --preview) mode=preview ;;
             --build) mode=build ;;
+            --build-mail) mode=build-mail ;;
             -h|--help) usage; exit 0 ;;
             *) usage >&2; exit 64 ;;
         esac
@@ -122,7 +124,13 @@ else
         exit 1
     fi
     release_directory=$cargo_target_directory/release
-    cargo build --locked --release --workspace --all-features
+    if [ "$mode" = build-mail ]; then
+        cargo build --locked --release --no-default-features \
+            -p volparossa -p volparossa-agent -p volparossa-helper-entry \
+            --bin volparossa --bin volparossa-agent --bin volparossa-helper
+    else
+        cargo build --locked --release --workspace --all-features
+    fi
 fi
 
 for binary_name in volparossa volparossa-agent volparossa-helper; do

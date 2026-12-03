@@ -1,6 +1,7 @@
 //! VOLPAROSSA user-facing command-line interface.
 
 mod browser;
+#[cfg(feature = "compute")]
 mod compute;
 mod content;
 mod control;
@@ -71,6 +72,7 @@ enum CliCommand {
         command: storage::Command,
     },
     /// Explicit, isolated public-data model inference and training (development backend).
+    #[cfg(feature = "compute")]
     Compute {
         #[command(subcommand)]
         command: compute::Command,
@@ -289,6 +291,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
         } => initialize_identity(identity, passphrase_file.as_deref()),
         CliCommand::Identity { command } => maintain_identity_command(command).await,
         CliCommand::Content { command } => content::run(*command, &cli.control_socket).await,
+        #[cfg(feature = "compute")]
         CliCommand::Compute { command } => compute::run(command, &cli.control_socket).await,
         CliCommand::Dps { command } => dps::run(command).await,
         CliCommand::Doctor { json } => run_doctor(&cli.config, json),

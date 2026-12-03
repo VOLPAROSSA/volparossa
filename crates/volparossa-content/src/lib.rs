@@ -6,9 +6,11 @@
 //! The separate [`origin_https`] wrapper obtains narrowly scoped HTTPS resource authority
 //! through the consumer's own authenticated origin connection, not from a native signature.
 
+#[cfg(feature = "compute")]
 pub mod agent_artifact;
 pub mod mailbox;
 mod manifest;
+#[cfg(feature = "compute")]
 pub mod model_profile;
 pub mod object_policy;
 pub mod origin_https;
@@ -26,6 +28,7 @@ use ed25519_dalek::SigningKey;
 use sha2::{Digest, Sha256};
 
 pub use manifest::{Chunk, Metadata, Publication, SignedManifest, Validity, VerifiedManifest};
+#[cfg(feature = "compute")]
 pub use model_profile::{ModelProfile, ModelSpec};
 pub use store::{CacheLimits, CacheUsage, ChunkStore, RevisionPin};
 
