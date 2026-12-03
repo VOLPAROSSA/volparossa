@@ -39,6 +39,19 @@ For the current checkpoints and open work, see the [implementation status](../IM
   removal. [Native delivery](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47009985456)
   · [Selection comparison](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47010687084)
   · [Upgrade, rollback and AI compatibility](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47013372549)
+- Mail `f1a130c1` opened a private review from the native Thunderbird composer
+  after the owner granted compose access and saved the draft locally. The trial
+  refused an unpaired recipient, delivered one message with two verified
+  acknowledgements, and kept ordinary SMTP available. The tested tree merged
+  as `4d5a0ad6`. The 0.1.5 archive SHA-256 is
+  `6df02b39fdfbb4a1deb30ed3998003e3c656179b010eeea006f565dd7442ada7`.
+  The same archive upgraded from 0.1.2 and rolled back with the original profile
+  and draft. A separate native test with a synthetic broker confirmed that the
+  public AI extension could coexist with 0.1.5 and be removed independently.
+  [Native delivery](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47025858318)
+  · [Visual comparison](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47026450840)
+  · [Upgrade, rollback and AI compatibility](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47025970426)
+  · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/60)
 - The isolated gateway trial at Mail `3a1b6c36` used Postfix 3.10.13 on Debian 13.
   It verified STARTTLS identity, rejected unknown and external recipients
   before DATA, and delivered the queued message once after reopening the
