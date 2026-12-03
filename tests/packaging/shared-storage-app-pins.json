@@ -1,0 +1,40 @@
+[
+  {
+    "repository": "VOLPAROSSA/volparossa",
+    "workflow": ".github/workflows/mail-app-bundle.yml",
+    "revision": "2741e459916559e6d9ef248e35548555943dea6c",
+    "run": 47151089572,
+    "attempt": 1,
+    "artifact": 15749935865,
+    "name": "mail-app-candidate-2741e459916559e6d9ef248e35548555943dea6c-1",
+    "bytes": 181965259,
+    "sha256": "ecf4ab79bd46141c966da66f9cebfbf4da95a7d0bd3a18302c240b80f5eab29e",
+    "files": {
+      "volparossa-mail-debian13-amd64.tar.gz": {
+        "bytes": 181917308,
+        "sha256": "04b7fc65ea39d6f51cc0a131ec3ac407206a72a2bd7618bd12721cbcd301b6c8",
+        "output": "mail.tar.gz"
+      },
+      "volparossa-mail-debian13-amd64.tar.gz.sha256": {"bytes": 104}
+    }
+  },
+  {
+    "repository": "VOLPAROSSA/volparossa",
+    "workflow": ".github/workflows/mail-app-bundle.yml",
+    "revision": "2741e459916559e6d9ef248e35548555943dea6c",
+    "run": 47151089572,
+    "attempt": 1,
+    "artifact": 15747898782,
+    "name": "cloud-app-candidate-2741e459916559e6d9ef248e35548555943dea6c-1",
+    "bytes": 59655155,
+    "sha256": "0f9bf1333fca5d67c4f78f24891bc7e268b2cf01b19bb9bb98a6a950cd4a9c1a",
+    "files": {
+      "volparossa-cloud-debian13-amd64.tar.gz": {
+        "bytes": 59644650,
+        "sha256": "1f05d84ed09316b3b0a793e0f2021831412000e648d5402ab86747abc76a6574",
+        "output": "cloud.tar.gz"
+      },
+      "volparossa-cloud-debian13-amd64.tar.gz.sha256": {"bytes": 105}
+    }
+  }
+]
