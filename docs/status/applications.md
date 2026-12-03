@@ -40,6 +40,15 @@ and executable hashes.
 [Rendered first launch](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47150026737/attempts/1)
 · [Standalone installers and shared installation trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/47151089572/attempts/1)
 
+Mail `de661d61` installed the same standalone Mail `0.1.7-3` archive and Core
+`0.1.0-1` on clean Debian 13 amd64. The packaged Thunderbird used its private
+profile and active paired add-on to send one synthetic message through ordinary
+SMTP to a pinned Stalwart fixture on loopback. After Thunderbird quit, the same
+profile reopened the message over IMAP with implicit TLS. The test matched the
+original Message-ID, subject and body and verified that an untrusted
+certificate was refused.
+[Original round-trip run and receipt](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47169557774/attempts/1)
+
 The separate KVM lifecycle at `0e79f937` installed and removed two dependency
 fixtures while preserving the running Core agent and its identity.
 [Core KVM lifecycle](https://github.com/VOLPAROSSA/volparossa/actions/runs/47119808989/attempts/1)
