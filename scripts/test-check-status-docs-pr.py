@@ -31,6 +31,9 @@ class StatusDocs(unittest.TestCase):
         self.path.write_text('# Network trial records\n\n## Network baseline\n')
         self.index = Path(check.INDEX)
         self.index.write_text('# Status\n\n| Workstream | Checkpoint |\n| --- | --- |\n| Network | Ready |\n')
+        self.workflow = Path('docs/development/WORKFLOW.md')
+        self.workflow.parent.mkdir()
+        self.workflow.write_text('# Shared workflow\n\n## Verify and record\n')
         self.base = self.commit()
         self.source = self.path.read_text()
 
@@ -49,6 +52,18 @@ class StatusDocs(unittest.TestCase):
     def test_existing_page_checks_local_file_and_section(self):
         self.path.write_text(self.source + '[Index](../IMPLEMENTATION_STATUS.md#status)\n')
         self.assertEqual(check.classify(*self.merge()), 'status')
+
+    def test_existing_shared_workflow_prose_uses_the_protected_document_gate(self):
+        self.workflow.write_text(self.workflow.read_text() + '[Status](../IMPLEMENTATION_STATUS.md#status)\n')
+        self.assertEqual(check.classify(*self.merge()), 'status')
+
+    def test_workflow_document_does_not_hide_a_workflow_file_change(self):
+        self.workflow.write_text(self.workflow.read_text() + 'Use shared tooling.\n')
+        path = Path('.github/workflows/quality.yml')
+        path.parent.mkdir(parents=True)
+        path.write_text('name: Changed workflow\n')
+        with self.assertRaises(check.FullSuite):
+            check.classify(*self.merge())
 
     def test_missing_local_target_or_anchor_is_invalid(self):
         for link in ('missing.md', '../IMPLEMENTATION_STATUS.md#missing'):
