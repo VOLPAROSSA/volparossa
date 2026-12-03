@@ -68,6 +68,30 @@ fixtures on the same live Core. Removing the fixtures must preserve the agent
 process, Core package, identity and control socket. Application installers and
 their trusted distribution inputs need their own acceptance.
 
+### Bootstrap a verified application bundle
+
+Build `volparossa-app-install` as a separate bootstrap executable for Debian 13
+amd64. An app distribution supplies `app.deb`, `core.deb` and
+`private-dns-worker.deb`, plus `manifest.json` with integer `version` 1,
+`app_package`, and the three hex SHA-256 fields `app_sha256`, `core_sha256`
+and `dns_sha256`. The app's independently authenticated release metadata must
+authorize the manifest SHA-256. A digest alongside an unsigned download is
+insufficient. The bootstrap stages verified package bytes before APT reads them.
+
+```sh
+volparossa-app-install ./bundle --manifest-sha256 "$AUTHORIZED_MANIFEST_SHA256"
+sudo volparossa-app-install ./bundle --manifest-sha256 "$AUTHORIZED_MANIFEST_SHA256" --install
+```
+
+The default previews the APT transaction. Installation requests normal Debian
+administrator authorization. With compatible Core already installed, the
+bootstrap uses the existing package and leaves the bundled Core archives
+unread. With Core absent, it supplies the verified Core pair and the app to one
+APT transaction. A pre-install hook refuses a changed package state or an
+unexpected archive before dpkg can configure the app. APT can obtain ordinary
+Debian dependencies from the system's authenticated sources. Application
+setup, profile enrollment, Core participation and grants remain explicit.
+
 ## Building the packages
 
 Both builders use the workspace version and the same Debian revision from
