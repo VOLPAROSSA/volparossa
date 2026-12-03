@@ -7,6 +7,7 @@ case "$#:${2:-}" in
     1:) first=mail; second= ;;
     2:--with-cloud) first=mail; second=cloud ;;
     2:--cloud-first) first=cloud; second=mail ;;
+    2:--upgrade-mail) first=mail; second= ;;
     *) exit 64 ;;
 esac
 test -f /.dockerenv
@@ -29,10 +30,12 @@ cleanup() {
 trap cleanup EXIT
 extract_candidate() {
     archive=volparossa-$1-debian13-amd64.tar.gz
-    (cd /candidate && sha256sum --check --strict "$archive.sha256") >&2
-    mkdir "$work/$1"
-    tar -xzf "/candidate/$archive" -C "$work/$1"
-    candidate=$work/$1/installer
+    source_directory=${2:-/candidate}
+    destination=$work/${3:-$1}
+    (cd "$source_directory" && sha256sum --check --strict "$archive.sha256") >&2
+    mkdir "$destination"
+    tar -xzf "$source_directory/$archive" -C "$destination"
+    candidate=$destination/installer
     test "$(dpkg-deb --field "$candidate/app.deb" Package)" = "volparossa-$1"
     printf '%s\n' "$candidate"
 }
@@ -59,6 +62,69 @@ require_disabled_core_services() {
     done
     test ! -e /run/volparossa/control/agent.sock
 }
+
+if [ "${2:-}" = --upgrade-mail ]; then
+    stage=prepare-existing-mail
+    previous=$(extract_candidate mail /previous mail-old)
+    old_version=$(dpkg-deb --field "$previous/app.deb" Version)
+    dpkg --compare-versions "$first_version" gt "$old_version"
+    apt-get -o Acquire::Retries=3 update
+    printf 'y\n' | "$previous/install" --install
+    require_installed volparossa-mail "$old_version"
+    require_installed volparossa "$core_version"
+    require_installed volparossa-private-dns-worker "$core_version"
+    require_disabled_core_services
+    useradd -m mail-owner
+    owner_uid=$(id -u mail-owner)
+    install -d -m 0700 -o mail-owner -g mail-owner "/run/user/$owner_uid"
+    runuser -u mail-owner -- volparossa-mail --prepare-only
+    profile=/home/mail-owner/.local/share/volparossa-mail/profile
+    set -- "${profile%/*}/".volparossa-mail-*
+    test "$#" -eq 1
+    owner_state=$1
+    profile_inode=$(stat -Lc '%d:%i' "$profile")
+    runuser -u mail-owner -- python3 - "$profile" "$owner_state" <<'PY'
+import json
+import os
+from pathlib import Path
+import secrets
+import sys
+
+os.umask(0o077)
+profile, state = map(Path, sys.argv[1:])
+(profile / "prefs.js").write_text('user_pref("mail.shell.checkDefaultClient", false);\n')
+book = state / "config/volparossa/mail"
+book.mkdir(parents=True)
+(book / "address-book.json").write_text(json.dumps({"address": "previous@example.test", "contacts": [], "version": 1}))
+identity = state / "core-test"
+identity.mkdir()
+(identity / "passphrase").write_text(secrets.token_hex(32))
+PY
+    runuser -u mail-owner -- volparossa init --identity "$owner_state/core-test/identity.key" \
+        --passphrase-file "$owner_state/core-test/passphrase" >/dev/null
+    sha256sum /usr/bin/volparossa /usr/bin/volparossa-agent "$profile/prefs.js" "$owner_state/enrollment.json" \
+        "$owner_state/config/volparossa/mail/address-book.json" "$owner_state/core-test/identity.key" >"$work/before.sha256"
+
+    stage=upgrade-installed-mail
+    rm "$bundle/core.deb" "$bundle/private-dns-worker.deb"
+    "$bundle/install" --upgrade >"$work/preview"
+    grep '^Inst volparossa-mail ' "$work/preview"
+    test "$(grep -c '^Inst ' "$work/preview")" -eq 1
+    require_installed volparossa-mail "$old_version"
+    printf 'y\n' | "$bundle/install" --upgrade --install
+    require_installed volparossa-mail "$first_version"
+    require_installed volparossa "$core_version"
+    require_installed volparossa-private-dns-worker "$core_version"
+    require_disabled_core_services
+    runuser -u mail-owner -- volparossa-mail --prepare-only
+    test "$profile_inode" = "$(stat -Lc '%d:%i' "$profile")"
+    sha256sum --check --strict "$work/before.sha256"
+    runuser -u mail-owner -- volparossa-mail --paired contacts list | grep -F '"address": "previous@example.test"'
+    "$bundle/install" --upgrade --install
+    printf 'PASS: upgraded Mail %s to %s, preserving the enrolled profile, address book, identity and Core %s.\n' \
+        "$old_version" "$first_version" "$core_version"
+    exit 0
+fi
 
 stage=modified-manifest
 cp "$bundle/manifest.json" "$work/manifest.json"

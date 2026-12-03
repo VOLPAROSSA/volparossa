@@ -9,6 +9,7 @@ on:
       - 'packaging/app-bundle-launcher.sh.in'
       - 'packaging/build-app-bundle.sh'
       - 'tests/packaging/mail-app-bundle*'
+      - 'tests/packaging/mail-app-upgrade-pins.json'
       - 'tests/packaging/cloud-app-package-pins.json'
       - 'tests/packaging/original-actions-artifacts.py'
 
@@ -73,6 +74,20 @@ jobs:
             --mount "type=bind,source=$PWD/tests/packaging/mail-app-bundle.sh,target=/trial.sh,readonly" \
             debian:13-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d \
             sh /trial.sh --disposable-container --cloud-first 2>&1 | tee "$RUNNER_TEMP/mail-proof/cloud-first.log"
+      - name: Upgrade the previous Mail package in its enrolled profile on disposable Debian 13
+        if: hashFiles('tests/packaging/mail-app-upgrade-pins.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -B tests/packaging/original-actions-artifacts.py \
+            tests/packaging/mail-app-upgrade-pins.json "$RUNNER_TEMP/previous-mail-candidate"
+          docker run --rm --platform linux/amd64 \
+            --mount "type=bind,source=$RUNNER_TEMP/mail-candidate,target=/candidate,readonly" \
+            --mount "type=bind,source=$RUNNER_TEMP/previous-mail-candidate,target=/previous,readonly" \
+            --mount "type=bind,source=$PWD/tests/packaging/mail-app-bundle.sh,target=/trial.sh,readonly" \
+            debian:13-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d \
+            sh /trial.sh --disposable-container --upgrade-mail 2>&1 | tee "$RUNNER_TEMP/mail-proof/upgrade.log"
       - name: Preserve the installation transcript
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -159,6 +159,18 @@ pub(super) fn relation(field: &str, expected: &str) -> bool {
     field.split(',').any(|value| value.trim() == expected)
 }
 
+pub(super) fn newer_version(candidate: &str, installed: &str) -> Result<bool> {
+    let status = system_command("/usr/bin/dpkg")
+        .args(["--compare-versions", candidate, "gt", installed])
+        .status()
+        .context("cannot compare application package versions")?;
+    match status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => bail!("dpkg could not compare application package versions"),
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 pub(super) struct Transaction {
     app_name: String,
@@ -166,6 +178,7 @@ pub(super) struct Transaction {
     pub(super) core: PackageState,
     pub(super) dns: PackageState,
     required_archives: Vec<PathBuf>,
+    app_only: bool,
 }
 
 impl Transaction {
@@ -176,11 +189,18 @@ impl Transaction {
             core: installed(CORE)?,
             dns: installed(DNS)?,
             required_archives: Vec::new(),
+            app_only: false,
         })
     }
 
-    pub(super) fn write_guard(&mut self, stage: &Path, archives: Vec<PathBuf>) -> Result<String> {
+    pub(super) fn write_guard(
+        &mut self,
+        stage: &Path,
+        archives: Vec<PathBuf>,
+        app_only: bool,
+    ) -> Result<String> {
         self.required_archives = archives;
+        self.app_only = app_only;
         let snapshot = stage.join("transaction.json");
         fs::write(&snapshot, serde_json::to_vec(self)?)?;
         let checker = stage.join("check-transaction");
@@ -212,7 +232,10 @@ impl Transaction {
             } else {
                 let package = archive_name(candidate)?;
                 ensure!(
-                    package != observed.app_name && package != CORE && package != DNS,
+                    !expected.app_only
+                        && package != observed.app_name
+                        && package != CORE
+                        && package != DNS,
                     "APT selected an unexpected archive for {package}"
                 );
             }
@@ -236,18 +259,22 @@ fn archive_name(path: &Path) -> Result<String> {
     Ok(one_row(&value)?.to_owned())
 }
 
-pub(super) fn apt(archives: &[PathBuf], guard: Option<String>) -> Result<()> {
+pub(super) fn apt(archives: &[PathBuf], guard: Option<String>, upgrade: bool) -> Result<()> {
     let mut command = system_command("/usr/bin/apt-get");
     if let Some(guard) = guard {
         command.arg("-o").arg(guard);
     } else {
         command.arg("--simulate");
     }
+    command.arg(if upgrade {
+        "--only-upgrade"
+    } else {
+        "--no-upgrade"
+    });
     let status = command
         .args([
             "-o",
             "APT::Get::AllowUnauthenticated=false",
-            "--no-upgrade",
             "--no-remove",
             "--no-install-recommends",
             "install",

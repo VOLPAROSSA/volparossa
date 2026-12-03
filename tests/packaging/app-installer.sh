@@ -80,6 +80,8 @@ bootstrap "$mail" >"$work/preview"
 grep -q '^Inst volparossa ' "$work/preview"
 grep -q '^Inst volparossa-private-dns-worker ' "$work/preview"
 require_absent volparossa
+if bootstrap "$mail" --upgrade >"$work/refusal" 2>&1; then exit 1; fi
+grep -q 'no application is installed to upgrade' "$work/refusal"
 
 stage=manifest-substitution
 cp "$mail/manifest.json" "$work/original-manifest.json"
@@ -151,7 +153,33 @@ stage=second-application
 rm "$work/refusal"
 confirm_install "$cloud"
 test "$(dpkg-query -W -f='${Status}' volparossa-fixture-cloud)" = 'install ok installed'
+
+stage=explicit-app-upgrade
+build volparossa-fixture-mail 2 'Depends: volparossa, volparossa-core-apps (= 1)'
+mkdir "$work/inputs-upgrade" "$work/upgraded-mail"
+mv "$work/volparossa-fixture-mail.deb" "$work/inputs-upgrade/app.deb"
+cp "$mail/core.deb" "$mail/private-dns-worker.deb" "$mail/volparossa-app-install" "$work/inputs-upgrade/"
+sh /proof/build-app-bundle.sh --build "$work/inputs-upgrade" "$work/upgraded-mail.tar.gz"
+tar -xzf "$work/upgraded-mail.tar.gz" -C "$work/upgraded-mail"
+updated=$work/upgraded-mail/installer
+rm "$updated/core.deb" "$updated/private-dns-worker.deb"
+cp /var/lib/dpkg/status "$work/status-before-upgrade"
+if bootstrap "$updated" --install >"$work/refusal" 2>&1; then exit 1; fi
+grep -q 'preview an explicit --upgrade' "$work/refusal"
+bootstrap "$updated" --upgrade >"$work/preview"
+grep -q '^Inst volparossa-fixture-mail \[1\] (2 ' "$work/preview"
+test "$(grep -c '^Inst ' "$work/preview")" -eq 1
+cmp "$work/status-before-upgrade" /var/lib/dpkg/status
+printf 'y\n' | bootstrap "$updated" --upgrade --install
+test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-fixture-mail)" = 'install ok installed 2'
+test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-fixture-cloud)" = 'install ok installed 1'
+cp /var/lib/dpkg/status "$work/status-after-upgrade"
+bootstrap "$updated" --upgrade --install
+if bootstrap "$mail" --upgrade --install >"$work/refusal" 2>&1; then exit 1; fi
+grep -q 'must be newer than the installed version' "$work/refusal"
+cmp "$work/status-after-upgrade" /var/lib/dpkg/status
+
 dpkg --purge volparossa-fixture-mail volparossa-fixture-cloud >/dev/null
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = 'install ok installed 0.1.0-1'
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-private-dns-worker)" = 'install ok installed 0.1.0-1'
-printf '%s\n' 'PASS: preview, integrity and compatibility refusals, clean install, commit-time guard and second-app Core reuse.'
+printf '%s\n' 'PASS: preview, integrity and compatibility refusals, clean install, commit-time guard, app-only upgrade and second-app Core reuse.'
