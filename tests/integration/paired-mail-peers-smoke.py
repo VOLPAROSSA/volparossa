@@ -102,7 +102,7 @@ def validate_supply(supply):
     native = "node_modules/@signalapp/libsignal-client/prebuilds/linux-x64/@signalapp+libsignal-client.node"
     keys(supply, ("mail_revision", "runtime_bytes", "files", "native_binaries", *pins["actions"]))
     require(supply["mail_revision"] == pins["mail_revision"] and all(supply[k] == v for k, v in pins["actions"].items())
-        and positive(supply["files"]) and supply["files"] > 100 and positive(supply["runtime_bytes"])
+        and positive(supply["files"]) and supply["files"] > 100 and supply["runtime_bytes"] == pins["runtime_bytes"]
         and supply["native_binaries"] == {"bin/stalwart": pins["actions"]["stalwart_sha256"],
             native: pins["actions"]["libsignal_sha256"], "bin/node": "bc17c508ffeed0ec622934f9b7fa72f8e78da65350e63c3eceb56fa688aa5e12"},
         "Mail runtime differs from its pinned original Actions closure")
