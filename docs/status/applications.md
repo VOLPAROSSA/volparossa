@@ -84,10 +84,25 @@ For the current checkpoints and open work, see the [implementation status](../IM
   (0.1.6) and reopened the original draft with the previous package retained.
   Paired delivery and ordinary SMTP passed in the full native run. The tested
   tree merged as `6d7dc813`. The trial uses disposable release authorities.
-  Scheduled production activation and authorized recovery remain open.
+  Scheduled production activation remains open.
   [Full native run](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47047146391)
   · [Selection receipt](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47047146391/artifacts/15691611282)
   · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/68)
+- Mail `479b439f` checked exact enrolled XPI bytes and the local Signal runtime
+  at Thunderbird startup. A second profile with the same add-on and native
+  registration could not change the last check for the enrolled profile.
+  [Profile-bound startup receipt](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47049352591/artifacts/15691133251)
+  · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/69)
+- Mail `1db95ddb` installed an intentionally faulty signed test package and
+  observed startup failure. The updater refused ordinary progression and a
+  recovery targeting the wrong package. Owner pause deferred the authorized
+  recovery. After resume, Thunderbird loaded the healthy higher-version package
+  and a subsequent ordinary successor, preserving the original draft and the
+  failed package's receipt. The full native run also passed paired delivery and
+  ordinary SMTP. The trial uses disposable release authorities.
+  [Signed recovery receipt](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47051199014/artifacts/15693465898)
+  · [Full native run](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47051199014)
+  · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/70)
 - The isolated gateway trial at Mail `3a1b6c36` used Postfix 3.10.13 on Debian 13.
   It verified STARTTLS identity, rejected unknown and external recipients
   before DATA, and delivered the queued message once after reopening the
