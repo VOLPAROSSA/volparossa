@@ -476,9 +476,20 @@ def desktop_owner_taskcheck(work, task, receipt):
     write(work / f"{MAIL_NAME}-desktop-owner.private", receipt)
 
 
+def closed_desktop_owner(work):
+    try:
+        receipt = read(work / f"{MAIL_NAME}-desktop-owner.private", 4096)
+        check_desktop_owner(receipt, cleanup=False)
+        return dict(state="valid", status=receipt)
+    except FileNotFoundError:
+        return dict(state="absent")
+    except (OSError, ValueError, KeyError, TypeError):
+        return dict(state="invalid")
+
+
 def desktop_owner_evidence(work):
-    receipt = read(work / f"{MAIL_NAME}-desktop-owner.private", 4096)
-    check_desktop_owner(receipt, cleanup=False)
+    observed = closed_desktop_owner(work)
+    require(observed["state"] == "valid", "Mail operator runtime evidence is missing")
     for lookup in (pwd.getpwnam, grp.getgrnam):
         try:
             lookup(MAIL_OPERATOR)
@@ -487,7 +498,7 @@ def desktop_owner_evidence(work):
         raise ValueError("Mail operator account or group remains")
     require(not os.path.lexists(work / "mail-ai-owner")
             and not os.path.lexists(work / "mail-ai-owner/public.sock"), "Mail operator home or socket remains")
-    result = dict(receipt, **dict.fromkeys(MAIL_DESKTOP_CLEANUP_FIELDS, True))
+    result = dict(observed["status"], **dict.fromkeys(MAIL_DESKTOP_CLEANUP_FIELDS, True))
     check_desktop_owner(result)
     return result
 
@@ -663,6 +674,19 @@ def closed_status(path):
         return dict(state="invalid")
 
 
+def check_rpc_diagnostic(rpc):
+    if rpc is None:
+        return
+    require(type(rpc) is dict and rpc.get('category') in
+        ('exchange_unconfirmed', 'broker_rejected', 'receipt_validation')
+        and rpc.get('phase') in RPC_PHASES, 'invalid closed RPC diagnostic')
+    expected = {'category', 'phase'}
+    if rpc['category'] == 'broker_rejected':
+        expected.add('code')
+        require(rpc.get('code') in RPC_ERRORS, 'invalid closed broker code')
+    require(set(rpc) == expected, 'invalid closed RPC fields')
+
+
 def check_execution_diagnostic(value):
     require(type(value) is dict and type(value.get('version')) is int and value['version'] in (1, 2),
             'invalid closed coordinator version')
@@ -680,18 +704,8 @@ def check_execution_diagnostic(value):
         and receipt['terminal'] <= receipt['handles']
         and value['cleanup_confirmed'] == (value['local_cleanup_confirmed'] and receipt['confirmed']),
         'invalid closed receipt diagnostic')
-    def check_rpc(rpc, error):
-        if rpc is None:
-            return
-        require(type(rpc) is dict and rpc.get('category') in
-            ('exchange_unconfirmed', 'broker_rejected', 'receipt_validation')
-            and rpc.get('phase') in RPC_PHASES, 'invalid closed RPC diagnostic')
-        expected = {'category', 'phase'}
-        if rpc['category'] == 'broker_rejected':
-            expected.add('code')
-            require(rpc.get('code') in RPC_ERRORS, 'invalid closed broker code')
-        require(set(rpc) == expected and error == 'peer_rpc', 'invalid closed RPC fields')
-    check_rpc(value['rpc'], value['error_class'])
+    check_rpc_diagnostic(value['rpc'])
+    require(value['rpc'] is None or value['error_class'] == 'peer_rpc', 'RPC error class differs')
     if value['version'] == 2:
         require(all(value[name] is None or type(value[name]) is bool for name in ('execution_complete', 'answer_complete'))
                 and (value['answer_complete'] is not True or value['execution_complete'] is True),
@@ -703,7 +717,8 @@ def check_execution_diagnostic(value):
                 and recovery['terminal_persisted'] <= recovery['attempted']
                 and type(recovery['deadline_reached']) is bool and recovery['error'] in EXECUTION_ERRORS,
                 'invalid reconciliation observations')
-        check_rpc(recovery['rpc'], recovery['error'])
+        check_rpc_diagnostic(recovery['rpc'])
+        require(recovery['rpc'] is None or recovery['error'] == 'peer_rpc', 'RPC error class differs')
     return value
 
 
@@ -819,6 +834,51 @@ def closed_refinement(value):
         return dict(state="invalid")
 
 
+def closed_first_synthesis_attempt(document, synthesis, uid):
+    try:
+        level = synthesis['levels'][-1]
+        group = level['groups'][-1]
+        number, group_index = level['level'], group['group']
+        package = synthesis['pending_work']['package']
+        require(all(type(index) is int for index in (number, group_index, package))
+                and 1 <= number <= 16 and 0 <= group_index < 256 and 0 <= package < 64
+                and group['complete'] is False, 'invalid pending synthesis package')
+        directory = document
+        for component in ('synthesis', f'level-{number:02}-group-{group_index:04}', f'package-{package:04}',
+                          'work', 'package-0000', 'attempt-0000'):
+            directory /= component
+            info = directory.lstat()
+            require(stat.S_ISDIR(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o700 and info.st_uid == uid,
+                    'invalid synthesis attempt directory')
+        path = directory / 'result.json'
+        info = path.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 8 * 1048576
+                and stat.S_IMODE(info.st_mode) == 0o600 and info.st_uid == uid,
+                'invalid synthesis attempt report file')
+        report = read(path, 8 * 1048576)
+        require(type(report) is dict and type(report.get('version')) is int and report['version'] == 1
+                and report.get('operation') == 'compute_ready_queue', 'invalid synthesis attempt report')
+        jobs, unused = report['jobs'], report['never_submitted_rows']
+        require(type(jobs) is list and len(jobs) <= 64 and type(unused) is list and len(unused) <= 64,
+                'synthesis attempt report exceeds row bound')
+        unconfirmed = []
+        for job in jobs:
+            require(type(job) is dict and type(job.get('new_submission')) is bool, 'invalid attempted job')
+            if not job['new_submission'] or job.get('state') != 'unconfirmed':
+                continue
+            last, submit = job.get('diagnostic'), job.get('submit_exchange_diagnostic')
+            check_rpc_diagnostic(last)
+            check_rpc_diagnostic(submit)
+            require(submit is None or submit == dict(category='exchange_unconfirmed', phase='submit'),
+                    'invalid initial Submit diagnostic')
+            unconfirmed.append(dict(submit_exchange=submit, last=last))
+        return dict(state='valid', never_submitted_rows=len(unused), unconfirmed_new_handles=unconfirmed)
+    except FileNotFoundError:
+        return dict(state='absent')
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return dict(state='invalid')
+
+
 def closed_answer_diagnostic(task):
     """Project the original retained report, not the compact IPC answer or guessed failure text.
 
@@ -869,6 +929,9 @@ def closed_answer_diagnostic(task):
                 projected.append(dict(level=level["level"], answers=counts))
             status["synthesis"] = dict(state="valid" if known_reason else "incomplete",
                 reason=reason if known_reason else None, levels=projected)
+            if reason == "peer_work_pending":
+                status["synthesis"]["first_pending_package_attempt"] = closed_first_synthesis_attempt(
+                    document, synthesis, directory.st_uid)
             incomplete |= not known_reason
         return dict(state="incomplete" if incomplete else "valid", status=status)
     except FileNotFoundError:
@@ -1061,7 +1124,7 @@ def diagnostic(work, browser_code, observer_code, baseline, rpc_query_code):
     JOBS["guest_work"](work)
     require(0 <= browser_code <= 255 and 0 <= observer_code <= 255, "invalid process exit status")
     root, state = paths(work)
-    application = (dict(mail_exit_status=browser_code) if NAME == MAIL_NAME else
+    application = (dict(mail_exit_status=browser_code, desktop_owner=closed_desktop_owner(work)) if NAME == MAIL_NAME else
                    dict(browser_exit_status=browser_code,
                         browser=closed_status(root / "build/cooperative-proof/browser-status.json")))
     write(work / f"{NAME}-diagnostic.json", dict(version=3,

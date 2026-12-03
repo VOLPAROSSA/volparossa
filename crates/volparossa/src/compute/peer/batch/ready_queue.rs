@@ -380,11 +380,17 @@ fn completed(
             "report_sha256":status.report_sha256,"cancellation_requested":status.cancellation_requested,"error":status.error}),
         )
     } else {
-        Ok(
-            serde_json::json!({"handle":handle,"state":"unconfirmed","new_submission":new_submission,
+        let mut part = serde_json::json!({"handle":handle,"state":"unconfirmed","new_submission":new_submission,
             "error":"COMPUTE_RPC_UNCONFIRMED",
-            "diagnostic":result.as_ref().err().and_then(rpc_diagnostic)}),
-        )
+            "diagnostic":result.as_ref().err().and_then(rpc_diagnostic)});
+        if let Some(submit) = result
+            .as_ref()
+            .err()
+            .and_then(|error| error.downcast_ref::<SubmitExchangeDiagnostic>())
+        {
+            part["submit_exchange_diagnostic"] = serde_json::json!(submit.0);
+        }
+        Ok(part)
     }
 }
 
@@ -826,6 +832,12 @@ mod tests {
                     phase: RpcPhase::Cancel,
                 },
             ),
+            rpc_failure(
+                anyhow::anyhow!("unconfirmed Submit without an earlier retained cause"),
+                RpcDiagnostic::ExchangeUnconfirmed {
+                    phase: RpcPhase::Submit,
+                },
+            ),
             anyhow::anyhow!("compute_peer_job_rejected: arbitrary untrusted text"),
         ];
         for error in failures {
@@ -842,12 +854,87 @@ mod tests {
             assert_eq!(result["state"], "unconfirmed");
             assert_eq!(result["error"], "COMPUTE_RPC_UNCONFIRMED");
             assert_eq!(result["new_submission"], true);
+            assert!(result.get("submit_exchange_diagnostic").is_none());
             assert!(!result.to_string().contains("private"));
             assert!(!result.to_string().contains("arbitrary"));
             assert_eq!(outputs, vec![None]);
             assert!(!reusable(None, handle.binding.expires_unix_seconds, 1599));
             assert!(reusable(None, handle.binding.expires_unix_seconds, 1600));
         }
+    }
+
+    #[test]
+    fn failed_exact_job_fallback_retains_submit_exchange_and_final_poll_diagnostics() {
+        let handle = diagnostic_handle();
+        let submit_error = rpc_failure(
+            anyhow::anyhow!("private initial transport detail"),
+            RpcDiagnostic::ExchangeUnconfirmed {
+                phase: RpcPhase::Submit,
+            },
+        );
+        let final_error = job_in_phase(
+            rpc::Outcome::Error(rpc::ErrorCode::Missing),
+            &handle,
+            RpcPhase::Poll,
+        )
+        .unwrap_err();
+        let result = retain_submit_exchange_diagnostic(
+            Err(final_error),
+            rpc_diagnostic(&submit_error).copied(),
+        );
+        let mut outputs = vec![None];
+        let part = completed(Path::new("unused"), &handle, &result, true, &mut outputs).unwrap();
+        assert_eq!(
+            part["diagnostic"],
+            serde_json::json!({"category":"broker_rejected","phase":"poll","code":"missing"})
+        );
+        assert_eq!(
+            part["submit_exchange_diagnostic"],
+            serde_json::json!({"category":"exchange_unconfirmed","phase":"submit"})
+        );
+        assert_eq!(part["handle"], serde_json::to_value(&handle).unwrap());
+        assert_eq!(part["state"], "unconfirmed");
+        assert_eq!(part["error"], "COMPUTE_RPC_UNCONFIRMED");
+        assert_eq!(outputs, vec![None]);
+        assert!(!part.to_string().contains("private"));
+        assert_eq!(
+            rpc_diagnostic(result.as_ref().unwrap_err()),
+            Some(&RpcDiagnostic::BrokerRejected {
+                phase: RpcPhase::Poll,
+                code: rpc::ErrorCode::Missing,
+            })
+        );
+
+        let untyped_submit_error = anyhow::anyhow!("untyped private initial error");
+        let result = retain_submit_exchange_diagnostic(
+            Err(job_in_phase(
+                rpc::Outcome::Error(rpc::ErrorCode::Missing),
+                &handle,
+                RpcPhase::Poll,
+            )
+            .unwrap_err()),
+            rpc_diagnostic(&untyped_submit_error).copied(),
+        );
+        let part = completed(Path::new("unused"), &handle, &result, true, &mut outputs).unwrap();
+        assert!(part.get("submit_exchange_diagnostic").is_none());
+        assert_eq!(part["diagnostic"]["phase"], "poll");
+        assert!(!part.to_string().contains("private"));
+
+        let recovered = rpc::JobStatus {
+            binding: handle.binding.clone(),
+            state: rpc::JobState::Cancelled,
+            cancellation_requested: true,
+            report_json: None,
+            report_sha256: None,
+            error: None,
+        };
+        let status = retain_submit_exchange_diagnostic(
+            Ok(recovered),
+            rpc_diagnostic(&submit_error).copied(),
+        )
+        .unwrap();
+        assert_eq!(status.state, rpc::JobState::Cancelled);
+        assert!(status.cancellation_requested);
     }
 
     #[test]

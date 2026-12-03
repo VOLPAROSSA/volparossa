@@ -45,7 +45,7 @@ mail_ai_owner_prepare() {
     mail_ai_gid=$(printf '%s\n' "$mail_ai_owner_group_entry" | cut -d: -f3)
     [ "$mail_ai_gid" -gt 0 ] || return 1
     PHASE=agent-cooperative-mail-owner-account
-    useradd --no-create-home --gid "$mail_ai_gid" --groups volparossa-users \
+    useradd --no-create-home --no-log-init --gid "$mail_ai_gid" --groups volparossa-users \
         --home-dir "$mail_ai_home" --shell /usr/sbin/nologin --password '!' \
         --comment "VOLPAROSSA Mail AI $RUN_ID" "$mail_ai_account" || return 1
     mail_ai_owner_account_created=yes
@@ -82,11 +82,16 @@ mail_ai_owner_cleanup() {
     fi
     mail_ai_owner_guard || return "$?"
     [ "$mail_ai_account" = volparossa-mail-ai ] && [ "$mail_ai_home" = "$WORK/mail-ai-owner" ] || return 1
+    if [ -e "$mail_ai_home" ] || [ -L "$mail_ai_home" ]; then
+        [ "${mail_ai_owner_home_created:-no}" = yes ] && [ -d "$mail_ai_home" ] && [ ! -L "$mail_ai_home" ] \
+            && [ -n "${mail_ai_owner_home_identity:-}" ] \
+            && [ "$(stat -c '%d:%i' -- "$mail_ai_home")" = "$mail_ai_owner_home_identity" ] || return 1
+    fi
     if [ "${mail_ai_owner_account_created:-no}" = yes ]; then
         if mail_ai_owner_current_entry=$(getent passwd "$mail_ai_account"); then
             [ -n "${mail_ai_owner_passwd_entry:-}" ] \
                 && [ "$mail_ai_owner_current_entry" = "$mail_ai_owner_passwd_entry" ] || return 1
-            userdel "$mail_ai_account" || return 1
+            userdel --remove "$mail_ai_account" || return 1
         else
             [ "$?" -eq 2 ] || return 1
         fi

@@ -1324,6 +1324,30 @@ class CooperativeBrowserProof(unittest.TestCase):
         self.assertEqual(CHECK["answer_status_counts"]({}), dict(state="invalid"))
         self.assertEqual(CHECK["answer_status_counts"]([row] * 16385), dict(state="invalid"))
 
+    def test_pending_synthesis_diagnostic_keeps_submit_and_poll_without_job_data(self):
+        synthesis = dict(reason="peer_work_pending", pending_work=dict(package=0),
+                         levels=[dict(level=1, groups=[dict(group=0, complete=False)])])
+        initial = dict(category="exchange_unconfirmed", phase="submit")
+        observed = dict(category="broker_rejected", phase="poll", code="missing")
+        with tempfile.TemporaryDirectory() as temporary:
+            document = Path(temporary)
+            project = lambda: CHECK["closed_first_synthesis_attempt"](document, synthesis, document.stat().st_uid)
+            self.assertEqual(project(), dict(state="absent"))
+            directory = document
+            for name in ("synthesis", "level-01-group-0000", "package-0000", "work", "package-0000", "attempt-0000"):
+                directory /= name
+                directory.mkdir(mode=0o700)
+            report = directory / "result.json"
+            report.write_text(json.dumps(dict(version=1, operation="compute_ready_queue", never_submitted_rows=[1],
+                jobs=[dict(state="unconfirmed", new_submission=True, diagnostic=observed,
+                           submit_exchange_diagnostic=initial, handle="PRIVATE_JOB"),
+                      dict(state="complete", new_submission=True, text="PRIVATE_ANSWER")])))
+            report.chmod(0o600)
+            self.assertEqual(project(), dict(state="valid", never_submitted_rows=1,
+                             unconfirmed_new_handles=[dict(submit_exchange=initial, last=observed)]))
+            report.chmod(0o640)
+            self.assertEqual(project(), dict(state="invalid"))
+
     def test_retained_answer_diagnostic_is_additive_closed_and_explicit_about_missing_data(self):
         row = dict(text="PRIVATE_ANSWER", generated_tokens=64, text_truncated=False,
                    generation=dict(version=1, stop_reason="token_limit", max_new_tokens=64))
