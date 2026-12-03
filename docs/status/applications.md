@@ -80,6 +80,14 @@ profile twice and removed the second app while retaining the first and Core.
 The two download archives are byte-identical to the earlier tested downloads.
 [Both installation orders and transcripts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47161956545/attempts/1)
 
+The refreshed shared bootstrap at `80b2e960` classified an unmanaged Core
+executable as incompatible before installing either app. Both real installer
+trials at `2edc4a29` preserved the unmanaged executable byte for byte and left
+the app and package-managed Core absent. After the fixture removed the manual
+copy, both installation orders passed on Debian 13. The second application
+reused Core `0.1.0-1` and its matching DNS worker.
+[Development downloads and transcripts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47172819652/attempts/1)
+
 The disposable twelve-node trial on `98441a0e` installed the same Mail and
 Cloud archives. Mail attached to the same Unix socket that Cloud's packaged file
 commands used for protected storage. The running packaged Core retained the
