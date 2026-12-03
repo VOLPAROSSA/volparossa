@@ -34,12 +34,12 @@ fn request_local_cache(
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir()
         .map_err(|_| ContentError::Invalid)?;
-    request.cache = temporary
+    temporary
         .path()
         .join("cache")
         .to_str()
         .ok_or(ContentError::Invalid)?
-        .to_owned();
+        .clone_into(&mut request.cache);
     Ok(Some(temporary))
 }
 
@@ -544,7 +544,6 @@ async fn send_response(
 mod tests {
     use super::*;
     use ed25519_dalek::SigningKey;
-    use std::os::unix::fs::PermissionsExt as _;
     use volparossa_content::{CacheLimits, Metadata, Publication, Validity, publish};
 
     fn ephemeral_request() -> ContentFetchNameRequest {
@@ -608,7 +607,7 @@ mod tests {
                 let _request_cache = directory;
                 super::super::cancellation::until_requester_closed(&mut server, async move {
                     let _store = download_cache(&request.cache, limits(request.limits)?, false)?;
-                    started.send(()).map_err(|_| ContentError::Unavailable)?;
+                    started.send(()).map_err(|()| ContentError::Unavailable)?;
                     std::future::pending::<Result<(), ContentError>>().await
                 })
                 .await
