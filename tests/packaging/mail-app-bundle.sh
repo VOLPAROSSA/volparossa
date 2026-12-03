@@ -3,6 +3,11 @@
 set -eu
 export LC_ALL=C
 test "${1:-}" = --disposable-container
+case "$#:${2:-}" in
+    1:) with_cloud=no ;;
+    2:--with-cloud) with_cloud=yes ;;
+    *) exit 64 ;;
+esac
 test -f /.dockerenv
 test "$(id -u)" -eq 0
 test "$(dpkg --print-architecture)" = amd64
@@ -99,5 +104,56 @@ assert report == {
 }, report
 print(json.dumps(report, sort_keys=True))
 PY
-printf 'PASS: Mail %s installed Core %s, refused a modified manifest, reused Core and recognized the missing user grant.\n' \
+
+stage=mail-owner-profile
+profile=/home/mail-owner/profile
+owner_uid=$(id -u mail-owner)
+install -d -m 0700 -o mail-owner -g mail-owner "$profile" "/run/user/$owner_uid"
+runuser -u mail-owner -- volparossa-mail --profile "$profile" --prepare-only
+runuser -u mail-owner -- volparossa-mail --profile "$profile" --prepare-only
+runuser -u mail-owner -- python3 - "$profile" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+profile = Path(sys.argv[1])
+state, = profile.parent.glob(".volparossa-mail-*")
+enrollment = json.loads((state / "enrollment.json").read_text())
+assert enrollment["profile"] == str(profile) and enrollment["phase"] == "prepared"
+assert (enrollment["profile_device"], enrollment["profile_inode"]) == (profile.stat().st_dev, profile.stat().st_ino)
+manifest = state / "home/.mozilla/native-messaging-hosts/org.volparossa.peer_mail.json"
+host = json.loads(manifest.read_text())
+assert host["path"] == "/usr/lib/volparossa-mail/app/integration/peer-mail/thunderbird-host.py"
+assert host["allowed_extensions"] == ["volparossa-peer-draft@volparossa.local"]
+PY
+printf 'PASS: Mail %s installed and reused Core %s, refused a modified manifest and prepared its owner profile.\n' \
     "$mail_version" "$core_version"
+
+if [ "$with_cloud" = yes ]; then
+    stage=second-application
+    mkdir "$work/cloud"
+    (cd /candidate && sha256sum --check --strict volparossa-cloud-debian13-amd64.tar.gz.sha256)
+    tar -xzf /candidate/volparossa-cloud-debian13-amd64.tar.gz -C "$work/cloud"
+    cloud=$work/cloud/installer
+    cloud_version=$(dpkg-deb --field "$cloud/app.deb" Version)
+    test "$(dpkg-deb --field "$cloud/app.deb" Package)" = volparossa-cloud
+    sha256sum /usr/bin/volparossa-mail >"$work/mail.sha256"
+    rm "$cloud/core.deb" "$cloud/private-dns-worker.deb"
+    require_absent volparossa-cloud
+    "$cloud/install" >"$work/cloud-preview"
+    grep '^Inst volparossa-cloud ' "$work/cloud-preview"
+    if grep -E '^Inst (volparossa|volparossa-private-dns-worker|volparossa-mail) ' "$work/cloud-preview"; then
+        exit 1
+    fi
+    printf 'y\n' | "$cloud/install" --install
+    require_installed volparossa-cloud "$cloud_version"
+    runuser -u mail-owner -- volparossa-cloud --help
+    apt-get --yes purge volparossa-cloud
+    require_absent volparossa-cloud
+    require_installed volparossa-mail "$mail_version"
+    require_installed volparossa "$core_version"
+    require_installed volparossa-private-dns-worker "$core_version"
+    sha256sum --check --strict "$work/core.sha256" "$work/mail.sha256"
+    printf 'PASS: installed and removed Cloud %s after Mail %s using the same installed Core %s.\n' \
+        "$cloud_version" "$mail_version" "$core_version"
+fi

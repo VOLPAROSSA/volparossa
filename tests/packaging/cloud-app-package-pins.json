@@ -1,0 +1,21 @@
+[
+  {
+    "repository": "VOLPAROSSA/volparossa-cloud",
+    "workflow": ".github/workflows/cloud-debian-package.yml",
+    "revision": "d29e5da30a3f7d01e9eace70270c6473da369c22",
+    "run": 47134280072,
+    "attempt": 1,
+    "artifact": 15739262145,
+    "name": "cloud-debian13-amd64-d29e5da30a3f7d01e9eace70270c6473da369c22-1",
+    "bytes": 29742576,
+    "sha256": "c7ee57aaa4682d95a535e4cc328b5241e09671b630adb847757ea6878bc8104a",
+    "files": {
+      "volparossa-cloud_0.1.0~dev1_amd64.deb": {
+        "bytes": 29742172,
+        "sha256": "f902e3d548d8bca2b6cf1588c8ee6b770b51781e4110f6c087d47b25cd5df5f9",
+        "output": "app.deb"
+      },
+      "SHA256SUMS": {"bytes": 104}
+    }
+  }
+]
