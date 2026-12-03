@@ -2952,7 +2952,7 @@ elif [ "$scenario" = cloud-private-upload ]; then
 elif [ "$scenario" = cloud-private-file ]; then
     set -- CLOUD_SOURCE=/opt/volparossa-cloud CLOUD_NODE=/opt/volparossa-node/bin/node \
         CLOUD_REVISION=63bba5d1163a69e1ee6b4218c9e7462d941f22f7
-elif [ "$mail_update_archive_sha256" != none ]; then
+elif [ "$scenario" = content-custody ] && [ "${mail_update_archive_sha256:-none}" != none ]; then
     mail_update_revision=$(python3 -I -B tests/integration/mail-update-runtime.py revision)
     set -- MAIL_UPDATE_CUSTODY=yes MAIL_UPDATE_REVISION="$mail_update_revision"
 fi
