@@ -70,7 +70,7 @@ cleanup() {
         --argjson first "$first" --argjson last "$last" --argjson before "$first_trigger" \
         --argjson after "$trigger" --arg core "$core_revision" --arg mail "$mail_revision" \
         --arg holder "$holder_peer" \
-        '{version:1,core_revision:$core,mail_revision:$mail,holder_peer:$holder,
+        '{version:2,core_revision:$core,mail_revision:$mail,holder_peer:$holder,
           enrollment:$init,deferred:$deferred,selected:$selected,publications:[$first,$last],
           timer_trigger_monotonic:[$before,$after],actual_user_timer:true,
           packaged_socket_access:true,unix_only_service:true,private_runtime_retired:true,disposable_owner_removed:true}'

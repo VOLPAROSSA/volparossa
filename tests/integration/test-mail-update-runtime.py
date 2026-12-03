@@ -23,6 +23,7 @@ sys.modules[spec.name] = runtime
 spec.loader.exec_module(runtime)
 
 SCHEDULED_FILES = (
+    "scripts/mail_update_feed.py",
     "scripts/mail_update.py", "scripts/mail_update_tick.py", "scripts/mail_managed_install.py",
     "scripts/peer_draft_install.py", "packaging/systemd/user/volparossa-mail-update.service",
     "packaging/systemd/user/volparossa-mail-update.timer",

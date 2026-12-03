@@ -1618,6 +1618,7 @@ jobs:
           MAIL_REVISION: ${{ steps.mail_update_pin.outputs.revision }}
         run: |
           set -euo pipefail
+          jq -e '.version == 2' "$VOLPAROSSA_ALPHA_OUTPUT/content-custody-mail-scheduled.json"
           python3 -I -B tests/integration/mail-scheduled-peer-source.py verify-host \
             "$VOLPAROSSA_ALPHA_OUTPUT/content-custody-mail-scheduled.json" \
             "$VOLPAROSSA_ALPHA_OUTPUT/content-custody-smoke.json" "$GITHUB_SHA" "$MAIL_REVISION" \
