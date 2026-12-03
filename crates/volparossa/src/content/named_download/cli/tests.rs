@@ -138,7 +138,7 @@ impl Fixture {
         }
     }
 
-    async fn serve(&self, listener: &UnixListener, bounds: (&str, u64, bool)) {
+    async fn serve(&mut self, listener: &UnixListener, bounds: (&str, u64, bool)) {
         let (mut stream, _) = listener.accept().await.unwrap();
         let request = read_request(&mut stream).await.unwrap();
         let Some(Operation::ContentFetchName(query)) = request.operation else {
@@ -176,7 +176,7 @@ impl Fixture {
         let progress = serve_peer(
             &mut stream,
             &manifest,
-            &self.store,
+            &mut self.store,
             TransferLimits::default(),
         )
         .await
@@ -204,7 +204,7 @@ async fn named_fetch_checks_signed_bounds_before_body_or_output_and_delivers_mat
         ("text/plain", 22, false),
         ("application/octet-stream", 21, false),
     ] {
-        let fixture = Fixture::new();
+        let mut fixture = Fixture::new();
         let mut options = parse(&[
             "--expected-content-type",
             content_type,
