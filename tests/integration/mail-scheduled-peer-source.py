@@ -76,9 +76,10 @@ def encoded_feed(payload: bytes, metadata: dict[str, bytes], revision: int) -> b
     return buffer.getvalue()
 
 
-def signed_feeds(runtime: Path, package: Path, mail_revision: str, core_revision: str) -> tuple[bytes, dict[int, bytes]]:
+def signed_feeds(runtime: Path, package: Path, mail_revision: str, core_revision: str, authority: Path) -> bytes:
     sys.path[:0] = [str(runtime), str(runtime / "site")]
     import mail_update
+    import mail_update_feed
     from securesystemslib.signer import CryptoSigner
     from tuf.api.metadata import MetaFile, Metadata, Root, Snapshot, TargetFile, Targets, Timestamp
 
@@ -86,6 +87,8 @@ def signed_feeds(runtime: Path, package: Path, mail_revision: str, core_revision
         payload = stream.read(1024 * 1024)
     require(mail_update.TARGET == TARGET and 0 < len(payload) < 1024 * 1024 and digest(payload) == PACKAGE_SHA256,
             "invalid scheduled package identity")
+    require(Path(mail_update_feed.__file__).resolve() == runtime / "mail_update_feed.py",
+            "scheduled trial needs the enrolled Mail feed exporter")
     expiry = datetime.now(timezone.utc) + timedelta(hours=2)
     signers = {role: CryptoSigner.generate_ed25519() for role in ROLES}
 
@@ -97,7 +100,9 @@ def signed_feeds(runtime: Path, package: Path, mail_revision: str, core_revision
     root = Root(version=1, expires=expiry)
     for role, signer in signers.items():
         root.add_key(signer.public_key, role)
-    feeds = {}
+    bootstrap = sign(root, "root")
+    root_path = authority / "root.json"
+    root_path.write_bytes(bootstrap)
     for revision, percentage in ROLLOUT.items():
         target = TargetFile.from_data(TARGET, payload, ["sha256"])
         target.unrecognized_fields["custom"] = dict(
@@ -109,8 +114,19 @@ def signed_feeds(runtime: Path, package: Path, mail_revision: str, core_revision
                                 meta={"targets.json": MetaFile.from_data(revision, targets, ["sha256"])}), "snapshot")
         timestamp = sign(Timestamp(revision, expires=expiry,
                                   snapshot_meta=MetaFile.from_data(revision, snapshot, ["sha256"])), "timestamp")
-        feeds[revision] = encoded_feed(payload, dict(targets=targets, snapshot=snapshot, timestamp=timestamp), revision)
-    return sign(root, "root"), feeds
+        with tempfile.TemporaryDirectory(prefix="mail-signing-", dir=authority) as source:
+            feed = Path(source)
+            (feed / "metadata").mkdir()
+            (feed / "targets").mkdir()
+            (feed / f"metadata/{revision}.targets.json").write_bytes(targets)
+            (feed / f"metadata/{revision}.snapshot.json").write_bytes(snapshot)
+            (feed / "metadata/timestamp.json").write_bytes(timestamp)
+            (feed / f"targets/{PACKAGE_SHA256}.{TARGET}").write_bytes(payload)
+            expected = mail_update_feed.ExpectedRelease(core_revision, mail_revision, 1, percentage,
+                                                       PACKAGE_SHA256, None)
+            receipt = mail_update_feed.prepare_feed(root_path, feed, authority / f"feed-{revision}.zip", expected)
+        (authority / f"feed-{revision}.json").write_text(json.dumps(receipt, sort_keys=True))
+    return bootstrap
 
 
 def core_command(core: Path, control: Path, arguments: list[str | Path]) -> bytes:
@@ -123,12 +139,9 @@ def core_command(core: Path, control: Path, arguments: list[str | Path]) -> byte
 def initialize(args: argparse.Namespace) -> dict:
     require(re.fullmatch(r"[a-f0-9]{40}", args.mail_revision) is not None
             and re.fullmatch(r"[a-f0-9]{40}", args.core_revision) is not None, "invalid source pin")
-    root, feeds = signed_feeds(args.runtime, args.package, args.mail_revision, args.core_revision)
     args.authority.mkdir(mode=0o700)
+    root = signed_feeds(args.runtime, args.package, args.mail_revision, args.core_revision, args.authority)
     (args.authority / "passphrase").write_text(secrets.token_hex(24) + "\n")
-    (args.authority / "root.json").write_bytes(root)
-    for revision, feed in feeds.items():
-        (args.authority / f"feed-{revision}.zip").write_bytes(feed)
     unlock = ["--identity", args.authority / "identity.key", "--passphrase-file", args.authority / "passphrase"]
     core_command(args.core, args.control, ["init", *unlock])
     publisher = json.loads(core_command(args.core, args.control, ["content", "recipient-key", *unlock]))
@@ -136,7 +149,8 @@ def initialize(args: argparse.Namespace) -> dict:
     require(re.fullmatch(r"[a-f0-9]{64}", key) is not None, "wrong Core publisher key")
     (args.authority / "publisher").write_text(key)
     return {"publisher_key": key, "root_hex": root.hex(), "root_sha256": digest(root),
-            "archive_sha256": PACKAGE_SHA256}
+            "archive_sha256": PACKAGE_SHA256,
+            "exporter_sha256": digest((args.runtime / "mail_update_feed.py").read_bytes())}
 
 
 def publish(args: argparse.Namespace) -> dict:
@@ -147,7 +161,11 @@ def publish(args: argparse.Namespace) -> dict:
     revision = args.revision
     require(re.fullmatch(r"[a-f0-9]{64}", args.holder_key) is not None, "invalid holder pin")
     bundle = args.authority / f"feed-{revision}.zip"
+    receipt_path = args.authority / f"feed-{revision}.json"
+    operator_export = json.loads(receipt_path.read_bytes())
     payload = bundle.read_bytes()
+    require(operator_export["feed_bytes"] == len(payload) and operator_export["feed_sha256"] == digest(payload),
+            "Mail feed differs from the operator export")
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         public_metadata = dict(targets=archive.read(f"metadata/{revision}.targets.json").hex(),
                                snapshot=archive.read(f"metadata/{revision}.snapshot.json").hex(),
@@ -176,17 +194,19 @@ def publish(args: argparse.Namespace) -> dict:
                 and observers[0]["provider_key_hex"] == args.holder_key and observers[0]["state"] == "complete",
                 "selected provider did not retain the scheduled feed")
     bundle.unlink()
+    receipt_path.unlink()
     require(not Path(source).exists() and not bundle.exists(), "publication source remains present")
     return dict(publisher_key=publisher, holder_key=args.holder_key, revision=revision,
                 rollout_percent=ROLLOUT[revision], feed_sha256=digest(payload), feed_bytes=len(payload),
                 manifest_hex=signed_manifest.hex(), custody_receipt_hex=observers[0]["signed_receipt_hex"],
-                metadata=public_metadata, observed_at=observed_at, source_removed=True)
+                metadata=public_metadata, observed_at=observed_at, source_removed=True, operator_export=operator_export)
 
 
 def verify_host(report: dict, topology: dict, core_revision: str, mail_revision: str, package: Path) -> None:
     payload = package.read_bytes()
     require(len(payload) < 1024 * 1024 and digest(payload) == PACKAGE_SHA256, "package identity differs from trial pin")
-    require(report["version"] == 1 and (report["core_revision"], report["mail_revision"]) == (core_revision, mail_revision)
+    version = report["version"]
+    require(version in (1, 2) and (report["core_revision"], report["mail_revision"]) == (core_revision, mail_revision)
             and topology["success"] is True and topology["source_revision"] == core_revision
             and all(report[key] is True for key in ("actual_user_timer", "packaged_socket_access", "unix_only_service",
                                                     "private_runtime_retired", "disposable_owner_removed")),
@@ -212,6 +232,12 @@ def verify_host(report: dict, topology: dict, core_revision: str, mail_revision:
     require(len(nodes) == 1 and custody["expected_peers"][nodes[0]] == peer and checks["C"]["peer_key"](peer) == holder,
             "scheduled feed provider differs from topology enrollment")
     enrollment = report["enrollment"]
+    if version == 2:
+        profiles = runpy.run_path(str(Path(__file__).with_name("mail-update-runtime.py")))["PROFILES"]
+        scheduled = profiles["scheduled"]
+        require(scheduled.revision == mail_revision
+                and enrollment["exporter_sha256"] == scheduled.sources["scripts/mail_update_feed.py"],
+                "Mail operator exporter differs from the enrolled source")
     bootstrap = bytes.fromhex(enrollment["root_hex"])
     root = json.loads(bootstrap)["signed"]
     publisher = bytes.fromhex(enrollment["publisher_key"])
@@ -259,6 +285,11 @@ def verify_host(report: dict, topology: dict, core_revision: str, mail_revision:
                 "the signed feeds do not authorize the same archive with different percentages")
         feed = encoded_feed(payload, raw, revision)
         require(len(feed) == case["feed_bytes"] and digest(feed) == case["feed_sha256"], "peer feed bytes differ")
+        if version == 2:
+            require(case["operator_export"] == dict(name=FEED_NAME, content_type=FEED_TYPE, feed_bytes=len(feed),
+                    feed_sha256=digest(feed), archive_sha256=PACKAGE_SHA256, sequence=1, rollout_percent=percentage,
+                    mail_revision=mail_revision, core_revision=core_revision, recovery_for=None),
+                    "operator export does not bind the exact signed Core publication")
         manifest = bytes.fromhex(case["manifest_hex"])
         outer = fields(manifest, 4096)
         body = fields(outer[1], 4096)

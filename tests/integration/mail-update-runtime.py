@@ -23,7 +23,7 @@ import zipfile
 MAIL_REVISION: Final = "00bcec4168fe7834db389b91a8d91c875aabcfde"
 MAIL_SOURCE_SHA256: Final = "1baf9f0a9be24043af6105ee1bcae525b2aec5024621191223d3250c162e5ec5"
 MAIL_LOCK_SHA256: Final = "e7d6d89d517e628fdbd4c2e7eaae3bdaff336f3b2ff7958d82f0c31277833531"
-SCHEDULED_MAIL_REVISION: Final = "d4e69f9e9124d21bfe5cbf371e7c130bc53170b7"
+SCHEDULED_MAIL_REVISION: Final = "496a03e21654bc3b93855d5960ee579398a6bfca"
 CFFI_CP313_SHA256: Final = "a931079504ecc49efed7744c476a5c343a92fabf66dec2db95edb1b2fdc770e2"
 MAX_BYTES: Final = 32 * 1024 * 1024
 MAX_FILES: Final = 4096
@@ -52,6 +52,7 @@ PROFILES: Final = {
     "scheduled": RuntimeProfile("scheduled", SCHEDULED_MAIL_REVISION, 2, {
         "scripts/mail_update.py": "4f8a8ad1cd0ce15fd9a48720e2a9830d215db109d5d0e5e3da4b4d0693eb74fd",
         "scripts/mail_update_tick.py": "efe89784f7242307b77fa895a64c92e144248b72596cedbe6e150160a581fadf",
+        "scripts/mail_update_feed.py": "ba4b49b4406d4e782a03de26899b386c3a89590d15c5c02b4738d57d981dca1a",
         "scripts/mail_managed_install.py": "0be0bb9980d60ad0e829b676ff79dcc429e4d2861043cea009c6eb4dccc0cbfc",
         "scripts/peer_draft_install.py": "4ac7d4177682523007ba8e28b6a8a19acaf2f61862e38816a4ed96d8ba815c7c",
         "packaging/systemd/user/volparossa-mail-update.service": "2be01cff06157cc2603595629fd4924d7ac5422aa24b6c445037f5c42dc0ab6d",
