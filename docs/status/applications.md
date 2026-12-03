@@ -188,6 +188,24 @@ For the current checkpoints and open work, see the [implementation status](../IM
   disposable guest. Regular Linux desktop provisioning still needs proof.
   [Core workspace suite](https://github.com/VOLPAROSSA/volparossa/actions/runs/47080017541)
   · [Core integration](https://github.com/VOLPAROSSA/volparossa/pull/519)
+- Core `8fd05d43` ran native Thunderbird and the public compute service
+  under a separate desktop account. The Core socket uses the package access
+  policy. It accepted the operator group and refused the unrelated account. The
+  agent UID could not open the operator's signer, passphrase or retained
+  task file. Two live peers completed 21 jobs and two synthesis levels.
+  The native cancellation stopped two active workers. The fixture removed
+  the account, group, private directory and socket. Mail's bundle verifier
+  matched the same archived add-on and host bytes. The exact guest reused
+  its prepared model and runtime. [Native account trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/47097229922)
+  · [Core integration](https://github.com/VOLPAROSSA/volparossa/pull/521)
+- Core `9bc66842` installed the pinned 360M model and all 38 Python wheels
+  as a regular Debian 13 UID in a network-disabled container. The verified
+  input supplied original model and wheel files. The installer built and
+  tested the virtual environment at its final private location. A second
+  invocation preserved the existing receipt. A distributable model bundle
+  and a fresh Thunderbird trial using this installer remain open.
+  [Offline installation proof](https://github.com/VOLPAROSSA/volparossa/actions/runs/47104823212)
+  · [Core integration](https://github.com/VOLPAROSSA/volparossa/pull/522)
 
 ## Development branches — 18 November 2026
 
