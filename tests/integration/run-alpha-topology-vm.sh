@@ -2373,8 +2373,9 @@ case $scenario in
     alpha)
         case $# in
             5) ;;
-            6)
-                shared_mail_sha256=$6
+            7)
+                [ "$6" = shared-mail-bundle ] || exit 64
+                shared_mail_sha256=$7
                 case $shared_mail_sha256 in ''|*[!0-9a-f]*) exit 64 ;; esac
                 [ "${#shared_mail_sha256}" -eq 64 ] || exit 64
                 ;;
@@ -3558,7 +3559,7 @@ case $scenario in
         ;;
     alpha)
         set --
-        [ -z "$shared_mail_bundle" ] || set -- "$shared_mail_sha256"
+        [ -z "${shared_mail_bundle:-}" ] || set -- shared-mail-bundle "$shared_mail_sha256"
         ssh_bounded "$driver_time_bound" /home/vpci/guest-driver.sh "$expected_commit" "$SOURCE_SHA256" \
             "$MPQUIC_SHA256" "$PACKAGE_SHA256" "$scenario" "$@"
         ;;
