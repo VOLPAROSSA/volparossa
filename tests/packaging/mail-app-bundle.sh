@@ -4,8 +4,9 @@ set -eu
 export LC_ALL=C
 test "${1:-}" = --disposable-container
 case "$#:${2:-}" in
-    1:) with_cloud=no ;;
-    2:--with-cloud) with_cloud=yes ;;
+    1:) first=mail; second= ;;
+    2:--with-cloud) first=mail; second=cloud ;;
+    2:--cloud-first) first=cloud; second=mail ;;
     *) exit 64 ;;
 esac
 test -f /.dockerenv
@@ -20,18 +21,25 @@ cleanup() {
     result=$?
     trap - EXIT
     if [ "$result" -ne 0 ]; then
-        printf 'Mail bundle proof failed during %s\n' "$stage" >&2
+        printf '%s-first bundle proof failed during %s\n' "$first" "$stage" >&2
     fi
     rm -rf -- "$work"
     exit "$result"
 }
 trap cleanup EXIT
-(cd /candidate && sha256sum --check --strict volparossa-mail-debian13-amd64.tar.gz.sha256)
-tar -xzf /candidate/volparossa-mail-debian13-amd64.tar.gz -C "$work"
-bundle=$work/installer
+extract_candidate() {
+    archive=volparossa-$1-debian13-amd64.tar.gz
+    (cd /candidate && sha256sum --check --strict "$archive.sha256") >&2
+    mkdir "$work/$1"
+    tar -xzf "/candidate/$archive" -C "$work/$1"
+    candidate=$work/$1/installer
+    test "$(dpkg-deb --field "$candidate/app.deb" Package)" = "volparossa-$1"
+    printf '%s\n' "$candidate"
+}
+
+bundle=$(extract_candidate "$first")
 core_version=$(dpkg-deb --field "$bundle/core.deb" Version)
-mail_version=$(dpkg-deb --field "$bundle/app.deb" Version)
-test "$(dpkg-deb --field "$bundle/app.deb" Package)" = volparossa-mail
+first_version=$(dpkg-deb --field "$bundle/app.deb" Version)
 
 require_absent() {
     if dpkg-query -W "$1" >/dev/null 2>&1; then
@@ -44,6 +52,14 @@ require_installed() {
     test "$(dpkg-query -W -f='${Status} ${Version}' "$1")" = "install ok installed $2"
 }
 
+require_disabled_core_services() {
+    for unit in volparossa-agent.service volparossa-helper.service volparossa-mpquic.service; do
+        state=$(systemctl --root=/ is-enabled "$unit" 2>/dev/null || true)
+        test "$state" = disabled
+    done
+    test ! -e /run/volparossa/control/agent.sock
+}
+
 stage=modified-manifest
 cp "$bundle/manifest.json" "$work/manifest.json"
 printf ' ' >>"$bundle/manifest.json"
@@ -53,12 +69,13 @@ mv "$work/manifest.json" "$bundle/manifest.json"
 require_absent volparossa
 require_absent volparossa-private-dns-worker
 require_absent volparossa-mail
+require_absent volparossa-cloud
 
 stage=apt-preview
 apt-get -o Acquire::Retries=3 update
 "$bundle/volparossa-app-install" --check-core | grep -F '"state":"missing"'
 "$bundle/install" >"$work/preview"
-for package in volparossa volparossa-private-dns-worker volparossa-mail; do
+for package in volparossa volparossa-private-dns-worker "volparossa-$first"; do
     grep "^Inst $package " "$work/preview"
     require_absent "$package"
 done
@@ -67,12 +84,8 @@ stage=install
 printf 'y\n' | "$bundle/install" --install
 require_installed volparossa "$core_version"
 require_installed volparossa-private-dns-worker "$core_version"
-require_installed volparossa-mail "$mail_version"
-for unit in volparossa-agent.service volparossa-helper.service volparossa-mpquic.service; do
-    state=$(systemctl --root=/ is-enabled "$unit" 2>/dev/null || true)
-    test "$state" = disabled
-done
-test ! -e /run/volparossa/control/agent.sock
+require_installed "volparossa-$first" "$first_version"
+require_disabled_core_services
 
 stage=reuse
 sha256sum /usr/bin/volparossa /usr/bin/volparossa-agent >"$work/core.sha256"
@@ -82,10 +95,36 @@ rm "$bundle/core.deb" "$bundle/private-dns-worker.deb"
 sha256sum --check --strict "$work/core.sha256"
 require_installed volparossa "$core_version"
 require_installed volparossa-private-dns-worker "$core_version"
+require_installed "volparossa-$first" "$first_version"
+printf 'PASS: %s %s installed Core %s, refused a modified manifest and reused the installed Core.\n' \
+    "$first" "$first_version" "$core_version"
+
+if [ -n "$second" ]; then
+    stage='second-application'
+    next=$(extract_candidate "$second")
+    second_version=$(dpkg-deb --field "$next/app.deb" Version)
+    sha256sum "/usr/bin/volparossa-$first" >"$work/first-app.sha256"
+    rm "$next/core.deb" "$next/private-dns-worker.deb"
+    require_absent "volparossa-$second"
+    "$next/install" >"$work/second-preview"
+    grep "^Inst volparossa-$second " "$work/second-preview"
+    if grep -E "^Inst (volparossa|volparossa-private-dns-worker|volparossa-$first) " "$work/second-preview"; then
+        exit 1
+    fi
+    printf 'y\n' | "$next/install" --install
+    require_installed "volparossa-$second" "$second_version"
+    require_installed volparossa "$core_version"
+    require_installed volparossa-private-dns-worker "$core_version"
+    sha256sum --check --strict "$work/core.sha256" "$work/first-app.sha256"
+    require_disabled_core_services
+fi
 
 stage=mail-owner-core-status
 useradd -m mail-owner
 runuser -u mail-owner -- volparossa-mail --help
+if [ -n "$second" ]; then
+    runuser -u mail-owner -- volparossa-cloud --help
+fi
 status=0
 runuser -u mail-owner -- python3 -I -B \
     /usr/lib/volparossa-mail/app/scripts/mail_core_setup.py status >"$work/mail-status.json" || status=$?
@@ -130,34 +169,16 @@ host = json.loads(manifest.read_text())
 assert host["path"] == "/usr/lib/volparossa-mail/app/integration/peer-mail/thunderbird-host.py"
 assert host["allowed_extensions"] == ["volparossa-peer-draft@volparossa.local"]
 PY
-printf 'PASS: Mail %s installed and reused Core %s, refused a modified manifest and prepared its default owner profile.\n' \
-    "$mail_version" "$core_version"
+printf '%s\n' 'PASS: Mail prepared its default owner profile twice.'
 
-if [ "$with_cloud" = yes ]; then
-    stage=second-application
-    mkdir "$work/cloud"
-    (cd /candidate && sha256sum --check --strict volparossa-cloud-debian13-amd64.tar.gz.sha256)
-    tar -xzf /candidate/volparossa-cloud-debian13-amd64.tar.gz -C "$work/cloud"
-    cloud=$work/cloud/installer
-    cloud_version=$(dpkg-deb --field "$cloud/app.deb" Version)
-    test "$(dpkg-deb --field "$cloud/app.deb" Package)" = volparossa-cloud
-    sha256sum /usr/bin/volparossa-mail >"$work/mail.sha256"
-    rm "$cloud/core.deb" "$cloud/private-dns-worker.deb"
-    require_absent volparossa-cloud
-    "$cloud/install" >"$work/cloud-preview"
-    grep '^Inst volparossa-cloud ' "$work/cloud-preview"
-    if grep -E '^Inst (volparossa|volparossa-private-dns-worker|volparossa-mail) ' "$work/cloud-preview"; then
-        exit 1
-    fi
-    printf 'y\n' | "$cloud/install" --install
-    require_installed volparossa-cloud "$cloud_version"
-    runuser -u mail-owner -- volparossa-cloud --help
-    apt-get --yes purge volparossa-cloud
-    require_absent volparossa-cloud
-    require_installed volparossa-mail "$mail_version"
+if [ -n "$second" ]; then
+    stage=remove-second-application
+    apt-get --yes purge "volparossa-$second"
+    require_absent "volparossa-$second"
+    require_installed "volparossa-$first" "$first_version"
     require_installed volparossa "$core_version"
     require_installed volparossa-private-dns-worker "$core_version"
-    sha256sum --check --strict "$work/core.sha256" "$work/mail.sha256"
-    printf 'PASS: installed and removed Cloud %s after Mail %s using the same installed Core %s.\n' \
-        "$cloud_version" "$mail_version" "$core_version"
+    sha256sum --check --strict "$work/core.sha256" "$work/first-app.sha256"
+    printf 'PASS: installed and removed %s %s after %s %s using the same installed Core %s.\n' \
+        "$second" "$second_version" "$first" "$first_version" "$core_version"
 fi
