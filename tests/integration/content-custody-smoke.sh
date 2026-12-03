@@ -332,6 +332,9 @@ content_custody_owner_stop() {
 content_custody_run() {
     CUSTODY_AUTOMATIC=yes
     CUSTODY_OWNER_PID=
+    PHASE=content-custody-inventory
+    python3 -I -B "$WORK/bin/content-provider-readiness.py" "$WORK" \
+        >"$WORK/content-custody-readiness.json" || fail CUSTODY_INVENTORY_UNAVAILABLE
     PHASE=content-custody-prepare
     custody_control_gid=$(getent group volparossa-users | cut -d: -f3)
     case $custody_control_gid in ''|*[!0-9]*) fail CUSTODY_CONTROL_GROUP_INVALID ;; esac
