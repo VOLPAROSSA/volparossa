@@ -31,6 +31,12 @@ for scoped execution. A milestone does not reduce the agreed goal.
 
 ### Execution priorities and next milestones
 
+Mail's Debian 13 installer candidate installed Mail 0.1.7 and the shared Core
+package pair in one APT transaction. A second installation used the same Core.
+The next checkpoint is Mail setup against the running packaged service and
+installation of a second real application on that service.
+[Mail installer evidence](status/applications.md#mail-shared-debian-installation)
+
 Choose complete executable slices by shared dependency, demonstrated failure and
 system value; these priorities impose no fixed application/model/agent order.
 

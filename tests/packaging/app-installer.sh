@@ -1,0 +1,141 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+set -eu
+export LC_ALL=C
+test "${1:-}" = --disposable-container
+test -f /.dockerenv
+test "$(id -u)" -eq 0
+test "$(dpkg --print-architecture)" = amd64
+test "$(find /sys/class/net -mindepth 1 -maxdepth 1 -printf '%f\n')" = lo
+
+work=$(mktemp -d)
+stage=build-fixtures
+cleanup() {
+    result=$?
+    trap - EXIT
+    if [ "$result" -ne 0 ]; then
+        printf 'Installer proof failed during %s\n' "$stage" >&2
+        if [ -f "$work/refusal" ]; then tail -n 40 "$work/refusal" >&2; fi
+    fi
+    rm -rf -- "$work"
+    exit "$result"
+}
+trap cleanup EXIT
+
+build() {
+    name=$1
+    version=$2
+    shift 2
+    root=$(mktemp -d "$work/pkg.XXXXXX")
+    mkdir "$root/DEBIAN"
+    printf '%s\n' "Package: $name" "Version: $version" 'Architecture: amd64' \
+        'Maintainer: VOLPAROSSA contributors' 'Description: disposable package fixture' \
+        "$@" >"$root/DEBIAN/control"
+    dpkg-deb --root-owner-group --build "$root" "$work/$name.deb" >/dev/null
+}
+
+require_absent() {
+    if dpkg-query -W "$1" >/dev/null 2>&1; then
+        printf 'Unexpected package: %s\n' "$1" >&2
+        exit 1
+    fi
+}
+
+build volparossa 0.1.0-1 'Provides: volparossa-core-apps (= 1)' \
+    'Depends: volparossa-private-dns-worker (= 0.1.0-1)'
+build volparossa-private-dns-worker 0.1.0-1
+
+for app in volparossa-fixture-mail volparossa-fixture-cloud; do
+    build "$app" 1 'Depends: volparossa, volparossa-core-apps (= 1)'
+    inputs=$work/inputs-$app
+    mkdir "$inputs" "$work/$app"
+    mv "$work/$app.deb" "$inputs/app.deb"
+    cp "$work/volparossa.deb" "$inputs/core.deb"
+    cp "$work/volparossa-private-dns-worker.deb" "$inputs/private-dns-worker.deb"
+    cp /proof/volparossa-app-install "$inputs/"
+    sh /proof/build-app-bundle.sh --preview "$inputs" "$work/$app.tar.gz"
+    test ! -e "$work/$app.tar.gz"
+    sh /proof/build-app-bundle.sh --build "$inputs" "$work/$app.tar.gz"
+    tar -xzf "$work/$app.tar.gz" -C "$work/$app"
+done
+
+sh /proof/build-app-bundle.sh --build "$work/inputs-volparossa-fixture-mail" "$work/repeat.tar.gz"
+cmp "$work/volparossa-fixture-mail.tar.gz" "$work/repeat.tar.gz"
+mail=$work/volparossa-fixture-mail/installer
+cloud=$work/volparossa-fixture-cloud/installer
+bootstrap() {
+    candidate=$1
+    shift
+    "$candidate/install" "$@"
+}
+
+confirm_install() {
+    printf 'y\n' | bootstrap "$1" --install
+}
+
+stage=clean-preview
+"$mail/volparossa-app-install" --check-core >"$work/status"
+grep -q '"state":"missing"' "$work/status"
+bootstrap "$mail" >"$work/preview"
+grep -q '^Inst volparossa ' "$work/preview"
+grep -q '^Inst volparossa-private-dns-worker ' "$work/preview"
+require_absent volparossa
+
+stage=manifest-substitution
+cp "$mail/manifest.json" "$work/original-manifest.json"
+printf ' ' >>"$mail/manifest.json"
+if bootstrap "$mail" --install >"$work/refusal" 2>&1; then exit 1; fi
+grep -q 'manifest SHA-256 differs' "$work/refusal"
+cp "$work/original-manifest.json" "$mail/manifest.json"
+stage=package-substitution
+printf 'tampered' >>"$mail/core.deb"
+if bootstrap "$mail" --install >"$work/refusal" 2>&1; then exit 1; fi
+grep -q 'core.deb SHA-256 differs' "$work/refusal"
+require_absent volparossa-fixture-mail
+cp "$work/volparossa.deb" "$mail/core.deb"
+
+stage=incompatible-core
+build volparossa 0.1.0
+dpkg --install "$work/volparossa.deb" >/dev/null
+"$mail/volparossa-app-install" --check-core >"$work/status"
+grep -q '"state":"incompatible"' "$work/status"
+grep -q '"reason":"core_contract_unsupported"' "$work/status"
+if bootstrap "$mail" --install >"$work/refusal" 2>&1; then exit 1; fi
+grep -q 'installed Core is incompatible' "$work/refusal"
+test "$(dpkg-query -W -f='${Version}' volparossa)" = 0.1.0
+require_absent volparossa-fixture-mail
+dpkg --purge volparossa >/dev/null
+
+stage=clean-installed-core
+rm "$work/refusal"
+confirm_install "$mail"
+test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = 'install ok installed 0.1.0-1'
+test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-private-dns-worker)" = 'install ok installed 0.1.0-1'
+test "$(dpkg-query -W -f='${Status}' volparossa-fixture-mail)" = 'install ok installed'
+stage=read-shared-core
+"$cloud/volparossa-app-install" --check-core >"$work/status"
+grep -q '"schema_version":1' "$work/status"
+grep -q '"state":"compatible"' "$work/status"
+grep -q '"version":"0.1.0-1"' "$work/status"
+grep -q '"socket":"/run/volparossa/control/agent.sock"' "$work/status"
+grep -q '"operator_group":"volparossa-users"' "$work/status"
+stage=changed-core-during-apt
+rm "$cloud/core.deb" "$cloud/private-dns-worker.deb"
+cp /var/lib/dpkg/status "$work/status-before"
+printf '%s\n' 'sed -i "/^Package: volparossa\$/,/^\$/{s/^Version: 0.1.0-1\$/Version: 0.1.0-2/;}" /var/lib/dpkg/status' \
+    >"$work/commit-interleaving"
+printf 'DPkg::Pre-Install-Pkgs {"/bin/sh %s";};\n' "$work/commit-interleaving" \
+    >/etc/apt/apt.conf.d/99volparossa-interleaving
+if confirm_install "$cloud" >"$work/refusal" 2>&1; then exit 1; fi
+grep -q 'changed while waiting for APT' "$work/refusal"
+rm /etc/apt/apt.conf.d/99volparossa-interleaving
+cp "$work/status-before" /var/lib/dpkg/status
+require_absent volparossa-fixture-cloud
+stage=second-application
+rm "$work/refusal"
+confirm_install "$cloud"
+test "$(dpkg-query -W -f='${Status}' volparossa-fixture-cloud)" = 'install ok installed'
+dpkg --purge volparossa-fixture-mail volparossa-fixture-cloud >/dev/null
+test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = 'install ok installed 0.1.0-1'
+test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-private-dns-worker)" = 'install ok installed 0.1.0-1'
+printf '%s\n' 'PASS: preview, integrity and compatibility refusals, clean install, commit-time guard and second-app Core reuse.'

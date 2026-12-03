@@ -9,6 +9,10 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      app_installer_only:
+        description: Run the offline Debian application installer proof only
+        type: boolean
+        default: false
       maintained_zbus:
         description: 'Opt in to exact Rust 1.89.0 Config/helper/private-bus execution only'
         type: boolean
@@ -39,8 +43,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus) && github.run_id || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' && !(github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus)) }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus || inputs.app_installer_only) && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' && !(github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus || inputs.app_installer_only)) }}
 
 defaults:
   run:
@@ -51,6 +55,50 @@ env:
   RUSTSEC_ADVISORY_DB_REVISION: 26fd2d43f7280a1fb925a3743ec463017afe7119
 
 jobs:
+  app-installer-only:
+    name: Opt-in offline Debian application installer proof
+    if: github.event_name == 'workflow_dispatch' && inputs.app_installer_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust and fetch locked Linux dependencies
+        run: |
+          python3 -B scripts/provision-rust189.py runner
+          export CARGO_HOME="$RUNNER_TEMP/volparossa-cargo-public-v1"
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=https GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false
+          export PATH="$RUNNER_TEMP/volparossa-rust-1.89.0/bin:$PATH"
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Exercise shared app installation with real APT and dpkg in offline Debian 13
+        id: app-install-proof
+        run: bash tests/packaging/run-app-installer-proof.sh
+      - name: Bind the tested development bootstrap to the checked source
+        env:
+          TESTED_INSTALLER: ${{ steps.app-install-proof.outputs.tested_binary }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          output="$RUNNER_TEMP/volparossa-app-bootstrap"
+          mkdir -m 0700 -- "$output"
+          install -m 0755 "$TESTED_INSTALLER" "$output/volparossa-app-install"
+          cd "$output"
+          sha256sum volparossa-app-install >volparossa-app-install.sha256
+          jq -n --arg revision "$GITHUB_SHA" --arg digest "$(cut -d' ' -f1 volparossa-app-install.sha256)" \
+            '{version:1,source_revision:$revision,sha256:$digest,build_profile:"development",offline_installer_fixture:true}' \
+            >bootstrap-proof.json
+      - name: Keep the tested development bootstrap for app assembly
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: volparossa-app-bootstrap-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/volparossa-app-bootstrap/volparossa-app-install
+            ${{ runner.temp }}/volparossa-app-bootstrap/volparossa-app-install.sha256
+            ${{ runner.temp }}/volparossa-app-bootstrap/bootstrap-proof.json
+          if-no-files-found: error
+          retention-days: 14
+
   maintained-zbus:
     name: Exact Rust 1.89.0 maintained D-Bus functional slice
     if: github.event_name == 'workflow_dispatch' && inputs.maintained_zbus
@@ -448,7 +496,7 @@ jobs:
   quality-build:
     name: Full unprivileged workspace suite
     needs: storage-evidence
-    if: ${{ always() && !cancelled() && (needs.storage-evidence.result != 'success' || (needs.storage-evidence.outputs.route != 'verified' && needs.storage-evidence.outputs.route != 'status' && needs.storage-evidence.outputs.route != 'status-invalid')) && !(github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus)) }}
+    if: ${{ always() && !cancelled() && (needs.storage-evidence.result != 'success' || (needs.storage-evidence.outputs.route != 'verified' && needs.storage-evidence.outputs.route != 'status' && needs.storage-evidence.outputs.route != 'status-invalid')) && !(github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus || inputs.app_installer_only)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -766,6 +814,9 @@ jobs:
           VOLPAROSSA_TEST_ALLOW_SUDO_NETNS: '1'
         run: cargo test --locked --offline --workspace --all-features
 
+      - name: Exercise shared app installation with real APT and dpkg in offline Debian 13
+        run: bash tests/packaging/run-app-installer-proof.sh
+
       - name: Exercise the native geodetic claim ABI from a C caller
         run: |
           cargo build --locked --offline -p volparossa-dps-ffi
@@ -885,9 +936,9 @@ jobs:
           key: ${{ steps.audit-cache.outputs.key }}
 
   quality:
-    name: ${{ github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus) && 'Quality gates skipped for opt-in proof' || 'Unprivileged quality gates' }}
+    name: ${{ github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus || inputs.app_installer_only) && 'Quality gates skipped for opt-in proof' || 'Unprivileged quality gates' }}
     needs: [storage-evidence, quality-build]
-    if: ${{ always() && !(github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus)) }}
+    if: ${{ always() && !(github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus || inputs.app_installer_only)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

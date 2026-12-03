@@ -1,0 +1,68 @@
+[
+  {
+    "repository": "VOLPAROSSA/volparossa",
+    "workflow": ".github/workflows/alpha-topology.yml",
+    "revision": "0e79f937b3ff13b2d308d8d57092d1333f3fc7d0",
+    "run": 47119808989,
+    "attempt": 1,
+    "artifact": 15733560488,
+    "name": "volparossa-core-debian13-amd64-0e79f937b3ff13b2d308d8d57092d1333f3fc7d0-1",
+    "bytes": 26287707,
+    "sha256": "42562c795f474f86a7262ded60d3ddc8673c314219b4f421ab9ea03308385f72",
+    "files": {
+      "volparossa_0.1.0-1_amd64.deb": {
+        "bytes": 26233544,
+        "sha256": "7b583d647a8bfd6ee91c4a6f1337ac24f610710513e4cda81fe73a040c00f960",
+        "output": "core.deb"
+      },
+      "volparossa_0.1.0-1_amd64.deb.sha256": {"bytes": 95},
+      "volparossa-private-dns-worker_0.1.0-1_amd64.deb": {
+        "bytes": 53236,
+        "sha256": "d323ad41e97cdcb3c3a3982610902d169465214b1e1a6ef4ce54b828f6fa2f1f",
+        "output": "private-dns-worker.deb"
+      },
+      "volparossa-private-dns-worker_0.1.0-1_amd64.deb.sha256": {"bytes": 114}
+    }
+  },
+  {
+    "repository": "VOLPAROSSA/volparossa-mail",
+    "workflow": ".github/workflows/mail-debian-package.yml",
+    "revision": "fd59f891494151385b5384d496a4e4864aade9fc",
+    "run": 47120100917,
+    "attempt": 1,
+    "artifact": 15730540872,
+    "name": "mail-debian-fd59f891494151385b5384d496a4e4864aade9fc",
+    "bytes": 152033765,
+    "sha256": "19dcbf89b7c4969a6314ad8fe433ca5948bda746b5916261221b26b17f764756",
+    "files": {
+      "volparossa-mail_0.1.7-1_amd64.deb": {
+        "bytes": 151988708,
+        "sha256": "077b66b3975738b7041ac91822e9bad6591eb4a410c55464adb26e1f48e47d74",
+        "output": "app.deb"
+      },
+      "volparossa-mail_0.1.7-1_amd64.deb.sha256": {"bytes": 100},
+      "package-proof.json": {"bytes": 660}
+    }
+  },
+  {
+    "repository": "VOLPAROSSA/volparossa",
+    "workflow": ".github/workflows/quality.yml",
+    "revision": "3d08b61a5b874d1cf88d277aa796f1b975b562f3",
+    "run": 47127046018,
+    "attempt": 1,
+    "artifact": 15732564133,
+    "name": "volparossa-app-bootstrap-3d08b61a5b874d1cf88d277aa796f1b975b562f3",
+    "bytes": 3624334,
+    "sha256": "4b444c50a1f5c2b8a526d743d9c5ba34266f90c51c98f7f6943b1c173288da13",
+    "files": {
+      "volparossa-app-install": {
+        "bytes": 14705376,
+        "sha256": "df10597b78dc91312513ace186d24a6716ae11869a1528ef685962de80805fe4",
+        "output": "volparossa-app-install",
+        "executable": true
+      },
+      "volparossa-app-install.sha256": {"bytes": 89},
+      "bootstrap-proof.json": {"bytes": 235}
+    }
+  }
+]

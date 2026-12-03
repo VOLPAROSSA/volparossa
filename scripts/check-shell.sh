@@ -15,6 +15,8 @@ fi
 set -- \
     packaging/test-collect-cargo-licenses.sh \
     packaging/build-deb.sh \
+    packaging/build-app-bundle.sh \
+    packaging/app-bundle-launcher.sh.in \
     packaging/build-private-dns-worker-deb.sh \
     packaging/volparossa-mpquic-launch \
     packaging/collect-cargo-licenses.sh \
@@ -23,6 +25,9 @@ set -- \
     packaging/debian/prerm \
     packaging/debian/version.sh \
     tests/packaging/debian13-package-lifecycle.sh \
+    tests/packaging/app-installer.sh \
+    tests/packaging/mail-app-bundle.sh \
+    tests/packaging/run-app-installer-proof.sh \
     tests/packaging/test-package-lifecycle-contract.sh \
     tests/packaging/test-native-launcher.sh \
     scripts/bootstrap-debian13-dev.sh \

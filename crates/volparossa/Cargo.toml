@@ -8,6 +8,11 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
+default-run = "volparossa"
+
+[[bin]]
+name = "volparossa-app-install"
+path = "src/app_install/main.rs"
 
 # Explicit local two-provider integration fixture, built separately from the CLI.
 [[example]]
