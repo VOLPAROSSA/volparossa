@@ -2930,7 +2930,7 @@ jobs:
             "$VOLPAROSSA_ALPHA_OUTPUT/package/doctor-after-upgrade.json" >/dev/null
 
       - name: Verify live Mail attachment against the staged archive
-        if: inputs.scenario == 'alpha' && inputs.mail_shared_attachment
+        if: always() && inputs.scenario == 'alpha' && inputs.mail_shared_attachment
         env:
           MAIL_SHARED_ATTACHMENT_SHA256: ${{ steps.mail_shared_bundle.outputs.archive_sha256 }}
         run: |
