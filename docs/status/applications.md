@@ -73,11 +73,21 @@ For the current checkpoints and open work, see the [implementation status](../IM
   saved draft. Since Thunderbird's policy rejects downgrades, the recovery
   fixture restored the original native host and used the retained add-on code
   with a higher synthetic manifest version. The draft and address book were
-  preserved. Production policy enrollment and the transaction connecting
-  verified packages, activation and recovery remain open.
+  preserved. This uses a synthetic recovery release in the disposable profile.
   [Managed recovery receipt](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47037355853/artifacts/15685729593)
   · [Direct downgrade trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47036815753)
   · [Managed trial changes](https://github.com/VOLPAROSSA/volparossa-mail/pull/65)
+- Mail `f5cd8c0` selected a signed package through the updater for an enrolled
+  Thunderbird profile. The running profile blocked selection. While the
+  updater held the lock, a competing Thunderbird startup was refused and the
+  lock inode stayed intact. The policy then installed the exact selected XPI
+  (0.1.6) and reopened the original draft with the previous package retained.
+  Paired delivery and ordinary SMTP passed in the full native run. The tested
+  tree merged as `6d7dc813`. The trial uses disposable release authorities.
+  Scheduled production activation and authorized recovery remain open.
+  [Full native run](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47047146391)
+  · [Selection receipt](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47047146391/artifacts/15691611282)
+  · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/68)
 - The isolated gateway trial at Mail `3a1b6c36` used Postfix 3.10.13 on Debian 13.
   It verified STARTTLS identity, rejected unknown and external recipients
   before DATA, and delivered the queued message once after reopening the
