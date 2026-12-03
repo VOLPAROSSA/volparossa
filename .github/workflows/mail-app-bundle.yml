@@ -31,6 +31,7 @@ jobs:
           python3 -B tests/packaging/original-actions-artifacts.py \
             tests/packaging/mail-app-bundle-pins.json "$RUNNER_TEMP/verified-mail-bundle-inputs"
       - name: Assemble each candidate with the same bootstrap
+        id: assemble
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -51,6 +52,7 @@ jobs:
               cp --reflink=auto "$mail/$name" "$cloud/$name"
             done
             assemble "$cloud" volparossa-cloud-debian13-amd64.tar.gz
+            printf 'cloud_built=true\n' >> "$GITHUB_OUTPUT"
           fi
       - name: Install Mail and test Core reuse on disposable Debian 13
         run: |
@@ -69,10 +71,22 @@ jobs:
           name: mail-app-proof-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/mail-proof/installation.log
           retention-days: 7
-      - name: Preserve the tested candidate for development
+      - name: Preserve the standalone Mail candidate for development
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mail-app-candidate-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/mail-candidate/
+          path: |
+            ${{ runner.temp }}/mail-candidate/volparossa-mail-debian13-amd64.tar.gz
+            ${{ runner.temp }}/mail-candidate/volparossa-mail-debian13-amd64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve the standalone Cloud candidate for development
+        if: steps.assemble.outputs.cloud_built == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cloud-app-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/mail-candidate/volparossa-cloud-debian13-amd64.tar.gz
+            ${{ runner.temp }}/mail-candidate/volparossa-cloud-debian13-amd64.tar.gz.sha256
           if-no-files-found: error
           retention-days: 7
