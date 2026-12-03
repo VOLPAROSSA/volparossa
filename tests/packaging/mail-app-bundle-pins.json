@@ -2,46 +2,46 @@
   {
     "repository": "VOLPAROSSA/volparossa",
     "workflow": ".github/workflows/alpha-topology.yml",
-    "revision": "0e79f937b3ff13b2d308d8d57092d1333f3fc7d0",
-    "run": 47119808989,
+    "revision": "5322059b232de5d6e5c4fd15bf0d0931fe3f2954",
+    "run": 47216245130,
     "attempt": 1,
-    "artifact": 15733560488,
-    "name": "volparossa-core-debian13-amd64-0e79f937b3ff13b2d308d8d57092d1333f3fc7d0-1",
-    "bytes": 26287707,
-    "sha256": "42562c795f474f86a7262ded60d3ddc8673c314219b4f421ab9ea03308385f72",
+    "artifact": 15781457457,
+    "name": "volparossa-core-debian13-amd64-5322059b232de5d6e5c4fd15bf0d0931fe3f2954-1",
+    "bytes": 23221719,
+    "sha256": "fa0c5c7e732ac2d9e752bf23a150048ec027d128be3aec9370ca9b40356b44d1",
     "files": {
-      "volparossa_0.1.0-1_amd64.deb": {
-        "bytes": 26233544,
-        "sha256": "7b583d647a8bfd6ee91c4a6f1337ac24f610710513e4cda81fe73a040c00f960",
+      "volparossa_0.1.0-2_amd64.deb": {
+        "bytes": 23167556,
+        "sha256": "a515b3e85079a02d23f7465c5fd46fce177bf07c2215a62ec54a70e46a55735c",
         "output": "core.deb"
       },
-      "volparossa_0.1.0-1_amd64.deb.sha256": {"bytes": 95},
-      "volparossa-private-dns-worker_0.1.0-1_amd64.deb": {
+      "volparossa_0.1.0-2_amd64.deb.sha256": {"bytes": 95},
+      "volparossa-private-dns-worker_0.1.0-2_amd64.deb": {
         "bytes": 53236,
-        "sha256": "d323ad41e97cdcb3c3a3982610902d169465214b1e1a6ef4ce54b828f6fa2f1f",
+        "sha256": "4e62884ec6320cadf08c5c4b3766e99d7d44804390df5d4d4499c761fd3ee1b1",
         "output": "private-dns-worker.deb"
       },
-      "volparossa-private-dns-worker_0.1.0-1_amd64.deb.sha256": {"bytes": 114}
+      "volparossa-private-dns-worker_0.1.0-2_amd64.deb.sha256": {"bytes": 114}
     }
   },
   {
     "repository": "VOLPAROSSA/volparossa-mail",
     "workflow": ".github/workflows/mail-debian-package.yml",
-    "revision": "5c67ac7eb1a8778820af106379d4f6cc1101d1d0",
-    "run": 47205214321,
+    "revision": "20554892f2501f95d3805a2e219fd2253a879d8e",
+    "run": 47215348176,
     "attempt": 1,
-    "artifact": 15775765930,
-    "name": "mail-debian-5c67ac7eb1a8778820af106379d4f6cc1101d1d0",
-    "bytes": 152038460,
-    "sha256": "fedaf937f6bc59b7e4cb461a2d04a0ceae00cf8e0b99d4f6e85379c6f5d3dcd6",
+    "artifact": 15777903698,
+    "name": "mail-debian-20554892f2501f95d3805a2e219fd2253a879d8e",
+    "bytes": 157106664,
+    "sha256": "ad19cd191544871dc5e5ca9ae807b49e9d38048c7796ad39cc9e064865db04cc",
     "files": {
-      "volparossa-mail_0.1.8-4_amd64.deb": {
-        "bytes": 151993256,
-        "sha256": "337d4d836f6e22de429c7e6cfae27775e8e73b9dbc426d661b1e994e87629f9a",
+      "volparossa-mail_0.1.8-5_amd64.deb": {
+        "bytes": 157060080,
+        "sha256": "cb220883b3a853e1aa3e6d45646d102705e4a15f4d03a67984492d6429627937",
         "output": "app.deb"
       },
-      "volparossa-mail_0.1.8-4_amd64.deb.sha256": {"bytes": 100},
-      "package-proof.json": {"bytes": 701}
+      "volparossa-mail_0.1.8-5_amd64.deb.sha256": {"bytes": 100},
+      "package-proof.json": {"bytes": 787}
     }
   },
   {

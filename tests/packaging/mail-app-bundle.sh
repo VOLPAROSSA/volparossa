@@ -67,12 +67,13 @@ if [ "${2:-}" = --upgrade-mail ]; then
     stage=prepare-existing-mail
     previous=$(extract_candidate mail /previous mail-old)
     old_version=$(dpkg-deb --field "$previous/app.deb" Version)
+    existing_core_version=$(dpkg-deb --field "$previous/core.deb" Version)
     dpkg --compare-versions "$first_version" gt "$old_version"
     apt-get -o Acquire::Retries=3 update
     printf 'y\n' | "$previous/install" --install
     require_installed volparossa-mail "$old_version"
-    require_installed volparossa "$core_version"
-    require_installed volparossa-private-dns-worker "$core_version"
+    require_installed volparossa "$existing_core_version"
+    require_installed volparossa-private-dns-worker "$existing_core_version"
     require_disabled_core_services
     useradd -m mail-owner
     owner_uid=$(id -u mail-owner)
@@ -113,8 +114,8 @@ PY
     require_installed volparossa-mail "$old_version"
     printf 'y\n' | "$bundle/install" --upgrade --install
     require_installed volparossa-mail "$first_version"
-    require_installed volparossa "$core_version"
-    require_installed volparossa-private-dns-worker "$core_version"
+    require_installed volparossa "$existing_core_version"
+    require_installed volparossa-private-dns-worker "$existing_core_version"
     require_disabled_core_services
     runuser -u mail-owner -- volparossa-mail --prepare-only
     test "$profile_inode" = "$(stat -Lc '%d:%i' "$profile")"
@@ -122,7 +123,7 @@ PY
     runuser -u mail-owner -- volparossa-mail --paired contacts list | grep -F '"address": "previous@example.test"'
     "$bundle/install" --upgrade --install
     printf 'PASS: upgraded Mail %s to %s, preserving the enrolled profile, address book, identity and Core %s.\n' \
-        "$old_version" "$first_version" "$core_version"
+        "$old_version" "$first_version" "$existing_core_version"
     exit 0
 fi
 
