@@ -31,6 +31,10 @@ The optional OS resolver requires explicit `fallback.mode: system`; see
 
 ## Install the tested package pair
 
+For Mail on Debian 13 amd64, the public [Mail installer](https://github.com/VOLPAROSSA/volparossa-mail/releases/tag/v0.1.8-5)
+installs or reuses the shared Core. The [Core release for Mail](https://github.com/VOLPAROSSA/volparossa/releases/tag/v0.1.0-2)
+provides the same package pair and checksums for a separate installation.
+
 Download and extract the package artifact for a successful full alpha run into an empty directory on a Debian 13 amd64 test machine. The artifact name contains the tested source commit and run attempt. Compare both SHA-256 values with the independently recorded values for that run, then inspect the two packages from the extracted directory. [Candidate downloads and recorded checksums](../docs/IMPLEMENTATION_STATUS.md#network-baseline-and-remaining-proof)
 
 ```sh
