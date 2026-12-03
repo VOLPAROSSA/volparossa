@@ -544,7 +544,8 @@ assert scenario_selector == (
     "inputs.scenario == 'browser-native-source' && 'browser-network' || inputs.scenario || 'datapath' }}")
 topology_job = workflow.split('\n  alpha-topology:\n', 1)[1]
 dispatch = (
-    "if: inputs.scenario != 'image-immich' && inputs.scenario != 'browser-native-capacity'"
+    "if: (!inputs.mail_release || inputs.scenario == 'alpha')"
+    " && inputs.scenario != 'image-immich' && inputs.scenario != 'browser-native-capacity'"
     " && inputs.scenario != 'mail-offline-runtime'")
 assert next(line.strip() for line in topology_job.splitlines() if line.strip().startswith("if:")) == dispatch
 for choice in ("image-immich", "browser-native-capacity", "mail-offline-runtime"):
@@ -601,8 +602,10 @@ grep -F 'native/volparossa-mpquic/scripts/build-upstream.sh' "$WORKFLOW" >/dev/n
 grep -F 'VMP_BUILD_JOBS=2 VMP_RUN_TESTS=no' "$WORKFLOW" >/dev/null
 grep -F -- '--mpquic "$VOLPAROSSA_ALPHA_MPQUIC"' "$WORKFLOW" >/dev/null
 grep -F -- '--package "$VOLPAROSSA_ALPHA_PACKAGE"' "$WORKFLOW" >/dev/null
-grep -F './packaging/build-deb.sh --build' "$WORKFLOW" >/dev/null
-[ "$(grep -Fc './packaging/build-deb.sh --build' "$WORKFLOW")" -eq 2 ]
+grep -F 'MAIL_RELEASE: ${{ inputs.mail_release }}' "$WORKFLOW" >/dev/null
+grep -Fx '          build_mode=--build' "$WORKFLOW" >/dev/null
+grep -Fx '          if [[ $MAIL_RELEASE == true ]]; then build_mode=--build-mail; fi' "$WORKFLOW" >/dev/null
+[ "$(grep -Fc './packaging/build-deb.sh "$build_mode"' "$WORKFLOW")" -eq 2 ]
 grep -F 'volparossa-package-target-rebuild' "$WORKFLOW" >/dev/null
 grep -F 'cmp -- "$first_package" "$package"' "$WORKFLOW" >/dev/null
 grep -F "test \"\$first_sha256\" = \"\$second_sha256\"" "$WORKFLOW" >/dev/null
