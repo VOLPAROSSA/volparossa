@@ -71,6 +71,25 @@ require_absent volparossa-private-dns-worker
 require_absent volparossa-mail
 require_absent volparossa-cloud
 
+stage=unmanaged-core
+manual_core=/usr/local/bin/volparossa
+test ! -e "$manual_core"
+test ! -L "$manual_core"
+dpkg-deb --fsys-tarfile "$bundle/core.deb" | tar -xOf - ./usr/bin/volparossa >"$work/manual-core"
+test -s "$work/manual-core"
+install -m 0755 "$work/manual-core" "$manual_core"
+"$bundle/volparossa-app-install" --check-core >"$work/status"
+grep -F '"state":"incompatible"' "$work/status"
+grep -F '"reason":"unmanaged_core_installation"' "$work/status"
+if "$bundle/install" --install >"$work/refusal" 2>&1; then exit 1; fi
+grep -F "unmanaged Core or residual installation at $manual_core" "$work/refusal"
+cmp "$work/manual-core" "$manual_core"
+require_absent volparossa
+require_absent volparossa-private-dns-worker
+require_absent "volparossa-$first"
+rm "$manual_core"
+printf 'PASS: %s reported and preserved a manually installed Core executable.\n' "$first"
+
 stage=apt-preview
 apt-get -o Acquire::Retries=3 update
 "$bundle/volparossa-app-install" --check-core | grep -F '"state":"missing"'
