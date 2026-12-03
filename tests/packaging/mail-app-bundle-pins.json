@@ -47,17 +47,17 @@
   {
     "repository": "VOLPAROSSA/volparossa",
     "workflow": ".github/workflows/quality.yml",
-    "revision": "3d08b61a5b874d1cf88d277aa796f1b975b562f3",
-    "run": 47127046018,
+    "revision": "80b2e960fa0d25d52bcadbc31594126fa7b089eb",
+    "run": 47172031190,
     "attempt": 1,
-    "artifact": 15732564133,
-    "name": "volparossa-app-bootstrap-3d08b61a5b874d1cf88d277aa796f1b975b562f3",
-    "bytes": 3624334,
-    "sha256": "4b444c50a1f5c2b8a526d743d9c5ba34266f90c51c98f7f6943b1c173288da13",
+    "artifact": 15759067415,
+    "name": "volparossa-app-bootstrap-80b2e960fa0d25d52bcadbc31594126fa7b089eb",
+    "bytes": 3625788,
+    "sha256": "7c58ab4ea9dd5c7fcabfb775afb79010f7a4672788fa2ef05d4b224d31250cbe",
     "files": {
       "volparossa-app-install": {
-        "bytes": 14705376,
-        "sha256": "df10597b78dc91312513ace186d24a6716ae11869a1528ef685962de80805fe4",
+        "bytes": 14710904,
+        "sha256": "a43482c0776b3443762d53c1ed253322d56598abf7cf32128cd59e7681412ad6",
         "output": "volparossa-app-install",
         "executable": true
       },
