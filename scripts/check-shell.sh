@@ -26,6 +26,7 @@ set -- \
     packaging/debian/version.sh \
     tests/packaging/debian13-package-lifecycle.sh \
     tests/packaging/app-installer.sh \
+    tests/packaging/run-app-installer-proof.sh \
     tests/packaging/test-package-lifecycle-contract.sh \
     tests/packaging/test-native-launcher.sh \
     scripts/bootstrap-debian13-dev.sh \

@@ -9,7 +9,18 @@ test "$(dpkg --print-architecture)" = amd64
 test "$(find /sys/class/net -mindepth 1 -maxdepth 1 -printf '%f\n')" = lo
 
 work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+stage=build-fixtures
+cleanup() {
+    result=$?
+    trap - EXIT
+    if [ "$result" -ne 0 ]; then
+        printf 'Installer proof failed during %s\n' "$stage" >&2
+        if [ -f "$work/refusal" ]; then tail -n 40 "$work/refusal" >&2; fi
+    fi
+    rm -rf -- "$work"
+    exit "$result"
+}
+trap cleanup EXIT
 
 build() {
     name=$1
@@ -58,6 +69,11 @@ bootstrap() {
     "$candidate/install" "$@"
 }
 
+confirm_install() {
+    printf 'y\n' | bootstrap "$1" --install
+}
+
+stage=clean-preview
 "$mail/volparossa-app-install" --check-core >"$work/status"
 grep -q '"state":"missing"' "$work/status"
 bootstrap "$mail" >"$work/preview"
@@ -65,17 +81,20 @@ grep -q '^Inst volparossa ' "$work/preview"
 grep -q '^Inst volparossa-private-dns-worker ' "$work/preview"
 require_absent volparossa
 
+stage=manifest-substitution
 cp "$mail/manifest.json" "$work/original-manifest.json"
 printf ' ' >>"$mail/manifest.json"
 if bootstrap "$mail" --install >"$work/refusal" 2>&1; then exit 1; fi
 grep -q 'manifest SHA-256 differs' "$work/refusal"
 cp "$work/original-manifest.json" "$mail/manifest.json"
+stage=package-substitution
 printf 'tampered' >>"$mail/core.deb"
 if bootstrap "$mail" --install >"$work/refusal" 2>&1; then exit 1; fi
 grep -q 'core.deb SHA-256 differs' "$work/refusal"
 require_absent volparossa-fixture-mail
 cp "$work/volparossa.deb" "$mail/core.deb"
 
+stage=incompatible-core
 build volparossa 0.1.0
 dpkg --install "$work/volparossa.deb" >/dev/null
 "$mail/volparossa-app-install" --check-core >"$work/status"
@@ -87,28 +106,34 @@ test "$(dpkg-query -W -f='${Version}' volparossa)" = 0.1.0
 require_absent volparossa-fixture-mail
 dpkg --purge volparossa >/dev/null
 
-bootstrap "$mail" --install
+stage=clean-installed-core
+rm "$work/refusal"
+confirm_install "$mail"
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = 'install ok installed 0.1.0-1'
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-private-dns-worker)" = 'install ok installed 0.1.0-1'
 test "$(dpkg-query -W -f='${Status}' volparossa-fixture-mail)" = 'install ok installed'
+stage=read-shared-core
 "$cloud/volparossa-app-install" --check-core >"$work/status"
 grep -q '"schema_version":1' "$work/status"
 grep -q '"state":"compatible"' "$work/status"
 grep -q '"version":"0.1.0-1"' "$work/status"
 grep -q '"socket":"/run/volparossa/control/agent.sock"' "$work/status"
 grep -q '"operator_group":"volparossa-users"' "$work/status"
+stage=changed-core-during-apt
 rm "$cloud/core.deb" "$cloud/private-dns-worker.deb"
 cp /var/lib/dpkg/status "$work/status-before"
 printf '%s\n' 'sed -i "/^Package: volparossa\$/,/^\$/{s/^Version: 0.1.0-1\$/Version: 0.1.0-2/;}" /var/lib/dpkg/status' \
     >"$work/commit-interleaving"
 printf 'DPkg::Pre-Install-Pkgs {"/bin/sh %s";};\n' "$work/commit-interleaving" \
     >/etc/apt/apt.conf.d/99volparossa-interleaving
-if bootstrap "$cloud" --install >"$work/refusal" 2>&1; then exit 1; fi
+if confirm_install "$cloud" >"$work/refusal" 2>&1; then exit 1; fi
 grep -q 'changed while waiting for APT' "$work/refusal"
 rm /etc/apt/apt.conf.d/99volparossa-interleaving
 cp "$work/status-before" /var/lib/dpkg/status
 require_absent volparossa-fixture-cloud
-bootstrap "$cloud" --install
+stage=second-application
+rm "$work/refusal"
+confirm_install "$cloud"
 test "$(dpkg-query -W -f='${Status}' volparossa-fixture-cloud)" = 'install ok installed'
 dpkg --purge volparossa-fixture-mail volparossa-fixture-cloud >/dev/null
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = 'install ok installed 0.1.0-1'

@@ -9,6 +9,10 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      app_installer_only:
+        description: Run the offline Debian application installer proof only
+        type: boolean
+        default: false
       maintained_zbus:
         description: 'Opt in to exact Rust 1.89.0 Config/helper/private-bus execution only'
         type: boolean
@@ -39,8 +43,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus) && github.run_id || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' && !(github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus)) }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus || inputs.app_installer_only) && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' && !(github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus || inputs.app_installer_only)) }}
 
 defaults:
   run:
@@ -51,6 +55,22 @@ env:
   RUSTSEC_ADVISORY_DB_REVISION: 26fd2d43f7280a1fb925a3743ec463017afe7119
 
 jobs:
+  app-installer-only:
+    name: Opt-in offline Debian application installer proof
+    if: github.event_name == 'workflow_dispatch' && inputs.app_installer_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: python3 -B scripts/provision-rust189.py runner
+      - name: Fetch locked Linux dependencies
+        run: cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Exercise shared app installation with real APT and dpkg in offline Debian 13
+        run: bash tests/packaging/run-app-installer-proof.sh
+
   maintained-zbus:
     name: Exact Rust 1.89.0 maintained D-Bus functional slice
     if: github.event_name == 'workflow_dispatch' && inputs.maintained_zbus
@@ -448,7 +468,7 @@ jobs:
   quality-build:
     name: Full unprivileged workspace suite
     needs: storage-evidence
-    if: ${{ always() && !cancelled() && (needs.storage-evidence.result != 'success' || (needs.storage-evidence.outputs.route != 'verified' && needs.storage-evidence.outputs.route != 'status' && needs.storage-evidence.outputs.route != 'status-invalid')) && !(github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus)) }}
+    if: ${{ always() && !cancelled() && (needs.storage-evidence.result != 'success' || (needs.storage-evidence.outputs.route != 'verified' && needs.storage-evidence.outputs.route != 'status' && needs.storage-evidence.outputs.route != 'status-invalid')) && !(github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus || inputs.app_installer_only)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -767,17 +787,7 @@ jobs:
         run: cargo test --locked --offline --workspace --all-features
 
       - name: Exercise shared app installation with real APT and dpkg in offline Debian 13
-        run: |
-          set -euo pipefail
-          cargo build --locked --offline -p volparossa --bin volparossa-app-install
-          target=$(cargo metadata --locked --offline --no-deps --format-version 1 | jq -er .target_directory)
-          docker run --rm --network none --platform linux/amd64 \
-            --mount "type=bind,source=$target/debug/volparossa-app-install,target=/proof/volparossa-app-install,readonly" \
-            --mount "type=bind,source=$PWD/tests/packaging/app-installer.sh,target=/proof/test.sh,readonly" \
-            --mount "type=bind,source=$PWD/packaging/build-app-bundle.sh,target=/proof/build-app-bundle.sh,readonly" \
-            --mount "type=bind,source=$PWD/packaging/app-bundle-launcher.sh.in,target=/proof/app-bundle-launcher.sh.in,readonly" \
-            debian:13-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d \
-            sh /proof/test.sh --disposable-container
+        run: bash tests/packaging/run-app-installer-proof.sh
 
       - name: Exercise the native geodetic claim ABI from a C caller
         run: |
@@ -898,9 +908,9 @@ jobs:
           key: ${{ steps.audit-cache.outputs.key }}
 
   quality:
-    name: ${{ github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus) && 'Quality gates skipped for opt-in proof' || 'Unprivileged quality gates' }}
+    name: ${{ github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus || inputs.app_installer_only) && 'Quality gates skipped for opt-in proof' || 'Unprivileged quality gates' }}
     needs: [storage-evidence, quality-build]
-    if: ${{ always() && !(github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus)) }}
+    if: ${{ always() && !(github.event_name == 'workflow_dispatch' && (inputs.studio_export_pack || inputs.ctutils_compatibility || inputs.maintained_zbus || inputs.app_installer_only)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
