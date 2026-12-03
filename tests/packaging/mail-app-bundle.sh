@@ -106,17 +106,21 @@ print(json.dumps(report, sort_keys=True))
 PY
 
 stage=mail-owner-profile
-profile=/home/mail-owner/profile
+profile=/home/mail-owner/.local/share/volparossa-mail/profile
 owner_uid=$(id -u mail-owner)
-install -d -m 0700 -o mail-owner -g mail-owner "$profile" "/run/user/$owner_uid"
-runuser -u mail-owner -- volparossa-mail --profile "$profile" --prepare-only
-runuser -u mail-owner -- volparossa-mail --profile "$profile" --prepare-only
+install -d -m 0700 -o mail-owner -g mail-owner "/run/user/$owner_uid"
+test ! -e "$profile"
+test "$(dpkg-query -S /usr/share/applications/org.volparossa.Mail.desktop)" = \
+    "volparossa-mail: /usr/share/applications/org.volparossa.Mail.desktop"
+runuser -u mail-owner -- volparossa-mail --prepare-only
+runuser -u mail-owner -- volparossa-mail --prepare-only
 runuser -u mail-owner -- python3 - "$profile" <<'PY'
 import json
 import sys
 from pathlib import Path
 
 profile = Path(sys.argv[1])
+assert profile.stat().st_mode & 0o777 == 0o700
 state, = profile.parent.glob(".volparossa-mail-*")
 enrollment = json.loads((state / "enrollment.json").read_text())
 assert enrollment["profile"] == str(profile) and enrollment["phase"] == "prepared"
@@ -126,7 +130,7 @@ host = json.loads(manifest.read_text())
 assert host["path"] == "/usr/lib/volparossa-mail/app/integration/peer-mail/thunderbird-host.py"
 assert host["allowed_extensions"] == ["volparossa-peer-draft@volparossa.local"]
 PY
-printf 'PASS: Mail %s installed and reused Core %s, refused a modified manifest and prepared its owner profile.\n' \
+printf 'PASS: Mail %s installed and reused Core %s, refused a modified manifest and prepared its default owner profile.\n' \
     "$mail_version" "$core_version"
 
 if [ "$with_cloud" = yes ]; then
