@@ -99,6 +99,27 @@ fresh installation orders passed with Cloud `0.1.0~dev1`.
 [Native Mail package](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47180312493/attempts/1)
 · [New development downloads and installer receipts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47181969092/attempts/1)
 
+The standalone Mail `0.1.7-4` download passed the ordinary-mail round trip on
+Mail `9ed2413e`. Packaged Thunderbird sent the synthetic message through SMTP
+and opened it from the same profile over IMAP TLS. The protected paired-delivery
+trial used the same packaged client files. Two independent custodians retained
+the encrypted message while the owners took turns offline, and the receiving
+Stalwart verified all 90,139 original MIME bytes before acknowledgement.
+[Standalone Thunderbird round trip](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47183138969/attempts/1)
+· [Protected paired delivery](https://github.com/VOLPAROSSA/volparossa/actions/runs/47179643313/attempts/1)
+
+Mail `87ded3f5` packaged the optional Stalwart Community owner mailbox
+`0.16.24-1` with the same installer. On clean Debian 13, Mail installed the
+Core pair and the owner package reused it without bundled copies of Core.
+The owner package created its system account and left the service disabled.
+In a private systemd test on a hosted Ubuntu runner, the packaged initializer
+created one mailbox and refused to replace it. The packaged service returned
+the original SMTP message through JMAP and IMAP TLS before and after a forced
+restart. The test rejected an untrusted certificate. The installed removal
+hook stopped and disabled the service, and package purge kept the SQLite
+mailbox. Public SMTP reception still needs the operator's separate gateway.
+[Owner mailbox candidate and service receipt](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47193705040/attempts/1)
+
 The disposable twelve-node trial on `98441a0e` installed the same Mail and
 Cloud archives. Mail attached to the same Unix socket that Cloud's packaged file
 commands used for protected storage. The running packaged Core retained the
