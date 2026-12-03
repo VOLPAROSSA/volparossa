@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Check links and structure in a PR that only edits existing Core status pages."""
 from collections import Counter
 import functools
 import posixpath
@@ -10,7 +9,8 @@ import sys
 from urllib.parse import unquote, urlsplit
 
 INDEX = 'docs/IMPLEMENTATION_STATUS.md'
-PAGES = {INDEX, *(f'docs/status/{topic}.md' for topic in ('applications', 'network', 'storage'))}
+WORKFLOW = 'docs/development/WORKFLOW.md'
+PAGES = {INDEX, WORKFLOW, *(f'docs/status/{topic}.md' for topic in ('applications', 'network', 'storage'))}
 INLINE = re.compile(r'\[([^\[\]\n]*)\]\(([^()\s<>]+)\)')
 EXPLICIT = re.compile(r'<a id="([\w-]+)"></a>')
 MAX_DOC = 1024 * 1024
@@ -72,7 +72,7 @@ def verify_page(path, before, after, tree):
     title = re.compile(r'^# +(.+)$', re.MULTILINE)
     previous_title = title.findall(original)
     if len(previous_title) != 1 or title.findall(updated) != previous_title:
-        raise InvalidDocument(f'{path}: preserve the status page title')
+        raise InvalidDocument(f'{path}: preserve the document title')
     previous_ids = Counter(EXPLICIT.findall(original))
     if any(count > max(1, previous_ids[i]) for i, count in Counter(EXPLICIT.findall(updated)).items()):
         raise InvalidDocument(f'{path}: duplicate explicit anchor')
@@ -145,7 +145,7 @@ def classify(base, head, merge):
             tree[path.decode('utf-8')] = (mode, oid)
         for path, (before, after) in pages.items():
             verify_page(path, before, after, tree)
-    print(f'Checked links, anchors and page structure for {len(integrated)} status document(s).', file=sys.stderr)
+    print(f'Checked links, anchors and page structure for {len(integrated)} document(s).', file=sys.stderr)
     return 'status'
 
 
