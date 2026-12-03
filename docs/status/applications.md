@@ -18,6 +18,16 @@ For the current checkpoints and open work, see the [implementation status](../IM
   automatic Stalwart restart with the same SQLite mailbox.
   [Native owner trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/46936794225)
   · [Mailbox lifecycle trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/46957270202)
+- Mail `c06b9f3` disabled private send for an unpaired recipient in native
+  Thunderbird. Reopening an already selected draft confirmed the original
+  delivery. The receiver got one message, acknowledged by two providers.
+  Ordinary SMTP still worked without sending that message to peers.
+  The archive SHA-256 is
+  `ce2195ca1e39dcc9522a1cdb410f7aaa05b525f7d6f9714c8c691a74978ab1e1`.
+  The 0.1.2 and 0.1.3 packages were compared in five synthetic states at two
+  pane widths in light and dark. [Native delivery](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47001349348)
+  · [Visual comparison](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47006104097)
+  · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/54)
 - The isolated gateway trial at Mail `3a1b6c36` used Postfix 3.10.13 on Debian 13.
   It verified STARTTLS identity, rejected unknown and external recipients
   before DATA, and delivered the queued message once after reopening the
