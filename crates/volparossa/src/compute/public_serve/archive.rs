@@ -9,6 +9,7 @@ use std::{
 };
 
 const CONFIRMED: &str = ".cleanup-confirmed";
+
 #[derive(Debug, Args)]
 pub(crate) struct Options {
     /// The private state directory used by public-serve.

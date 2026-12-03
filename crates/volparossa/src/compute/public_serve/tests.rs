@@ -458,3 +458,49 @@ fn public_serve_archive_restores_admission_without_discarding_data() {
     );
     assert!(new_task(root.path()).is_ok());
 }
+
+#[tokio::test]
+async fn public_serve_backend_failure_does_not_authorize_archive() {
+    let root = tempfile::tempdir().unwrap();
+    let archive_root = tempfile::tempdir().unwrap();
+    for path in [root.path(), archive_root.path()] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let task_root = new_task(root.path()).unwrap();
+    fs::write(task_root.join("input.txt"), "existing input").unwrap();
+    let gate = Arc::new(Semaphore::new(1));
+    let slot = ExecutionSlot {
+        _permit: gate.clone().acquire_owned().await.unwrap(),
+        gate: gate.clone(),
+        parent: root.path().to_owned(),
+        confirmed: false,
+    };
+    let mut active = Active::start(
+        FIRST.to_owned(),
+        Arc::new(config(root.path())),
+        task_root.clone(),
+        "Public question".to_owned(),
+        "Public source".to_owned(),
+        "CC0-1.0".to_owned(),
+        slot,
+    );
+    let result = active.execution.take().unwrap().await.unwrap();
+    assert_eq!(
+        result.result.unwrap_err().to_string(),
+        "compute_task_existing_output"
+    );
+    assert!(!result.cleanup_confirmed);
+    assert!(gate.is_closed());
+    assert!(root.path().join(".cleanup-unconfirmed").is_file());
+    let task_name = task_root.file_name().unwrap().to_str().unwrap();
+    assert_eq!(
+        archive::archive_task(root.path(), archive_root.path(), task_name)
+            .unwrap_err()
+            .to_string(),
+        "public_ipc_archive_cleanup_unconfirmed"
+    );
+    assert_eq!(
+        fs::read_to_string(task_root.join("input.txt")).unwrap(),
+        "existing input"
+    );
+}
