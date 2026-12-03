@@ -27,6 +27,7 @@ set -- \
     tests/packaging/debian13-package-lifecycle.sh \
     tests/packaging/app-installer.sh \
     tests/packaging/mail-app-bundle.sh \
+    tests/packaging/mail-live-attachment.sh \
     tests/packaging/run-app-installer-proof.sh \
     tests/packaging/test-package-lifecycle-contract.sh \
     tests/packaging/test-native-launcher.sh \

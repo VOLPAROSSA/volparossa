@@ -13,13 +13,16 @@ approval=no
 package_path=
 output_directory=
 private_dns_probe=
+mail_bundle=
+mail_bundle_sha256=
 
 usage() {
     printf '%s\n' \
         'usage: tests/packaging/debian13-package-lifecycle.sh --preview' \
         '       tests/packaging/debian13-package-lifecycle.sh --execute --yes' \
         '         --package ABSOLUTE_PATH --output ABSOLUTE_EMPTY_DIRECTORY' \
-        '         [--private-dns-probe ABSOLUTE_SOURCE_BUILT_PROBE]'
+        '         [--private-dns-probe ABSOLUTE_SOURCE_BUILT_PROBE]' \
+        '         [--mail-bundle ABSOLUTE_ARCHIVE SHA256]'
 }
 
 print_plan() {
@@ -56,6 +59,15 @@ while [ "$#" -gt 0 ]; do
             private_dns_probe=$2
             shift
             ;;
+        --mail-bundle)
+            if [ "$#" -lt 3 ] || [ -n "$mail_bundle" ] || [ -z "$2" ] || [ -z "$3" ]; then
+                usage >&2
+                exit 64
+            fi
+            mail_bundle=$2
+            mail_bundle_sha256=$3
+            shift 2
+            ;;
         -h|--help)
             usage
             exit 0
@@ -69,7 +81,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "$mode" = preview ]; then
-    if [ "$approval" != no ] || [ -n "$package_path$output_directory$private_dns_probe" ]; then
+    if [ "$approval" != no ] || [ -n "$package_path$output_directory$private_dns_probe$mail_bundle$mail_bundle_sha256" ]; then
         usage >&2
         exit 64
     fi
@@ -393,6 +405,11 @@ test "$(sha256sum /usr/bin/volparossa)" = "$installed_core"
 test "$(sha256sum /var/lib/volparossa/identity.key | awk '{ print $1 }')" = "$identity_before"
 test "$(systemctl show --property=MainPID --value volparossa-agent.service)" = "$agent_pid"
 wait_agent_control_socket
+
+if [ -n "$mail_bundle" ]; then
+    sh "$(dirname -- "$0")/mail-live-attachment.sh" "$mail_bundle" "$mail_bundle_sha256" \
+        "$output_directory/mail-live-attachment.json"
+fi
 
 # Removal itself must stop active services; do not pre-stop them here.
 env DEBIAN_FRONTEND=noninteractive apt-get remove --yes volparossa >/dev/null
