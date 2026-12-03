@@ -31,9 +31,11 @@ for scoped execution. A milestone does not reduce the agreed goal.
 
 ### Execution priorities and next milestones
 
-Mail's Debian 13 installer candidate installed Mail 0.1.7 and the shared Core
-package pair in one APT transaction. The Cloud installer reused that Core,
-and removing Cloud preserved Mail and Core. Packaged Mail also attached to the
+Mail's Debian 13 installer candidate installed Mail 0.1.7-3 and the shared Core
+package pair in one APT transaction. Mail opened from the desktop entry, created
+its default private profile and displayed the Thunderbird account form. The
+Cloud installer reused that Core, and removing Cloud preserved Mail and Core.
+A separate packaged Mail trial attached to the
 running Core after explicit operator authorization. The next checkpoint is
 for packaged Cloud to use the running service for authorized storage.
 [Mail installer evidence](status/applications.md#mail-shared-debian-installation)

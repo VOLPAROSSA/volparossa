@@ -30,6 +30,16 @@ in the isolated owner's X11 session and loaded the matching paired add-on.
 [Shared install with first-launch preparation](https://github.com/VOLPAROSSA/volparossa/actions/runs/47139235129/attempts/1)
 · [Mail native first launch](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47137872446/attempts/1)
 
+Mail `0.1.7-3` at `8bc91214` opened its installed desktop entry through GIO
+as an ordinary Debian 13 user. It created a private default profile, activated
+the packaged paired add-on and displayed the name and email address fields in
+Thunderbird's account form. The shared installer trial at Core `2741e459`
+installed this exact package on clean Debian 13, prepared the default profile
+twice and then installed and removed Cloud with the same Core package pair
+and executable hashes.
+[Rendered first launch](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47150026737/attempts/1)
+· [Standalone installers and shared installation trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/47151089572/attempts/1)
+
 The separate KVM lifecycle at `0e79f937` installed and removed two dependency
 fixtures while preserving the running Core agent and its identity.
 [Core KVM lifecycle](https://github.com/VOLPAROSSA/volparossa/actions/runs/47119808989/attempts/1)
