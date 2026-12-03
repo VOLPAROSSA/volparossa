@@ -54,9 +54,34 @@ adapter bytes. The subsequent topology stopped at
 `A08_MPQUIC_ROUTE_DISCONNECT_FAILED`, and the workflow retained the successful
 package receipt with the failed topology report. The original export omitted
 the failing command's output and status. The harness now retains those files
-for diagnosis. The remaining app checkpoints include live Cloud storage and
-authorized release distribution.
+for diagnosis.
 [Package and topology receipts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47135816800/attempts/1)
+
+The separate `4abd7650` control completed A01–A15 with the optional Mail
+installation absent. Its A08 route disconnect exited zero and cleanup passed.
+The original A08 failure remains unresolved.
+[Topology control](https://github.com/VOLPAROSSA/volparossa/actions/runs/47146671033/attempts/1)
+
+The shared installer trial on `e15e5a01` exercised both installation orders on
+clean Debian 13 amd64 containers. Mail `0.1.7-3` and Cloud `0.1.0~dev1` each
+installed a missing Core `0.1.0-1` with its DNS worker. The second application
+reused both packages with its own Core archives removed. Both sequences refused
+the modified installer manifest, kept Core services disabled, prepared the Mail
+profile twice and removed the second app while retaining the first and Core.
+The two download archives are byte-identical to the earlier tested downloads.
+[Both installation orders and transcripts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47161956545/attempts/1)
+
+The disposable twelve-node trial on `98441a0e` installed the same Mail and
+Cloud archives. Mail attached to the same Unix socket that Cloud's packaged file
+commands used for protected storage. The running packaged Core retained the
+same process, socket and identity. Cloud committed 799,146 encrypted bytes with
+eight fragment copies and confirmed lease renewal. Six protected restorations
+reproduced the 786,433-byte owner file after the source and one provider stopped
+and local ciphertext was removed. All three providers reported zero leases and
+charges after deletion. The host network snapshot matched and cleanup left
+zero owned objects. The trial covers the selected owner file and development
+installers. Cloud account migration and writable synchronization remain open.
+[Source, package and protected storage receipts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47162149426/attempts/1)
 
 ## Mail Linux and public AI
 
