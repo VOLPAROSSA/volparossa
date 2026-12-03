@@ -2,6 +2,24 @@
 
 For the current checkpoints and open work, see the [implementation status](../IMPLEMENTATION_STATUS.md).
 
+## Mail shared Debian installation
+
+The shared installer assembled the original Mail `fd59f891` package, Core
+`0e79f937` package pair and bootstrap `3d08b61a` into one Debian 13 amd64
+development archive. The hosted trial on `8eba155c` rejected a modified
+manifest, previewed a clean transaction, then installed Mail `0.1.7-1` and Core
+`0.1.0-1` with its DNS worker. Core services stayed disabled. With the two
+bundled Core archives removed, a second Mail installation kept both installed
+Core binaries and package versions. The Mail owner obtained the installed Core
+version and the expected request for explicit operator access.
+[Installer archive and transcript](https://github.com/VOLPAROSSA/volparossa/actions/runs/47130893927/attempts/1)
+
+The separate KVM lifecycle at `0e79f937` installed and removed two dependency
+fixtures while preserving the running Core agent and its identity. Native Mail
+profile setup, attachment of the packaged app to the live service, reuse by a
+packaged Cloud application and an authorized release each need separate evidence.
+[Core KVM lifecycle](https://github.com/VOLPAROSSA/volparossa/actions/runs/47119808989/attempts/1)
+
 ## Mail Linux and public AI
 
 - The published paired-mail Linux alpha is Mail `c6208eb9`. Native Thunderbird
