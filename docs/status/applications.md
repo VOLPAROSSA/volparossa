@@ -52,6 +52,32 @@ For the current checkpoints and open work, see the [implementation status](../IM
   · [Visual comparison](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47026450840)
   · [Upgrade, rollback and AI compatibility](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47025970426)
   · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/60)
+- Mail `b9a613a5` installed the new native registration atomically after
+  saving the original. Thunderbird reopened the same 0.1.2 draft after the
+  upgrade and after returning to 0.1.2. The trial also verified ordinary SMTP,
+  paired delivery and two import acknowledgements. The exact archive SHA-256
+  is `06e97a1621226137fde66070912b1166a38e8a60e7ed7fe472b88757a8cfb3b7`.
+  [Native trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47035812933)
+  · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/64)
+- Core `dbe8eaac` and Mail `00bcec41` verified peer delivery of two 2,339-byte
+  update feeds with zero origin bytes over the protected path. The enrolled TUF
+  root authorized the first package. The second feed completed peer transport
+  but failed release authorization, preserving the first staged package. Eight
+  protected Exit flows completed during the Mail phase. The runner verified
+  complete cleanup and identical host baselines.
+  [Joined peer trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/47036140550)
+  · [Core CLI integration](https://github.com/VOLPAROSSA/volparossa/pull/510)
+  · [Mail intake integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/63)
+- Mail `558822b6` verified that a disposable Thunderbird installation could
+  install the exact local XPI from its extension policy and reopen the same
+  saved draft. Since Thunderbird's policy rejects downgrades, the recovery
+  fixture restored the original native host and used the retained add-on code
+  with a higher synthetic manifest version. The draft and address book were
+  preserved. Production policy enrollment and the transaction connecting
+  verified packages, activation and recovery remain open.
+  [Managed recovery receipt](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47037355853/artifacts/15685729593)
+  · [Direct downgrade trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47036815753)
+  · [Managed trial changes](https://github.com/VOLPAROSSA/volparossa-mail/pull/65)
 - The isolated gateway trial at Mail `3a1b6c36` used Postfix 3.10.13 on Debian 13.
   It verified STARTTLS identity, rejected unknown and external recipients
   before DATA, and delivered the queued message once after reopening the
