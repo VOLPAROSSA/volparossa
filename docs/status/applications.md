@@ -99,6 +99,13 @@ fresh installation orders passed with Cloud `0.1.0~dev1`.
 [Native Mail package](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47180312493/attempts/1)
 · [New development downloads and installer receipts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47181969092/attempts/1)
 
+Core `03d537c4` tested the Mail `0.1.8-4` development bundle with the
+paired-send preference. Both Mail and Cloud installed the Core `0.1.0-1` pair
+on clean Debian 13. The second application reused that pair with its Core
+archives removed. The explicit Mail upgrade from `0.1.7-4` kept the enrolled
+profile, paired address book, encrypted identity and installed Core.
+[Development downloads and upgrade transcript](https://github.com/VOLPAROSSA/volparossa/actions/runs/47206277579/attempts/1)
+
 The standalone Mail `0.1.7-4` download passed the ordinary-mail round trip on
 Mail `9ed2413e`. Packaged Thunderbird sent the synthetic message through SMTP
 and opened it from the same profile over IMAP TLS. The protected paired-delivery

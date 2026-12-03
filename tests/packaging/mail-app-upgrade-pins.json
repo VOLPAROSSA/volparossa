@@ -2,22 +2,22 @@
   {
     "repository": "VOLPAROSSA/volparossa",
     "workflow": ".github/workflows/mail-app-bundle.yml",
-    "revision": "2edc4a29708fa12fe7e5cf6fc851f5e7235c67d0",
-    "run": 47172819652,
+    "revision": "fd48fa21dc8422b57a59e0690595f81aa697bce0",
+    "run": 47181969092,
     "attempt": 1,
-    "artifact": 15760005207,
-    "name": "mail-app-candidate-2edc4a29708fa12fe7e5cf6fc851f5e7235c67d0-1",
-    "bytes": 181967433,
-    "sha256": "4d59b9b8a345d3299966eb071588449cd9b945aecc36608f4eb46974c96b380f",
+    "artifact": 15763102580,
+    "name": "mail-app-candidate-fd48fa21dc8422b57a59e0690595f81aa697bce0-1",
+    "bytes": 181961442,
+    "sha256": "76940c6ba000cdb03ec8679d038d7aa6607d644d862c55b88c6122a07d0b264c",
     "files": {
       "volparossa-mail-debian13-amd64.tar.gz": {
-        "bytes": 181919347,
-        "sha256": "42fdee2aeaaad85de47b60babf0ec8e39a10419fb4be0b8fafb1589d80f482d5",
+        "bytes": 181914278,
+        "sha256": "115804c4e8b60be2ccef0b58faab09f26e36edfe267c81370be46a292e14b1fc",
         "output": "volparossa-mail-debian13-amd64.tar.gz"
       },
       "volparossa-mail-debian13-amd64.tar.gz.sha256": {
         "bytes": 104,
-        "sha256": "e841ba88249f62a046070787048bb576fdb1e86bc598887d593ad5d4ebb5eb19",
+        "sha256": "5fe89762d47d0641f1e0ba5e8b384234b32e91fdf59664c03513e780e09bce9c",
         "output": "volparossa-mail-debian13-amd64.tar.gz.sha256"
       }
     }
