@@ -1,33 +1,44 @@
 //! Installs verified application bundles with APT.
 
 mod bundle;
+mod compatibility;
 mod debian;
 
 use std::io;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use clap::Parser;
 
 use bundle::Bundle;
+use compatibility::{CONTRACT, check_packages};
 use debian::{CORE, DNS, PackageState, Transaction};
-
-const CONTRACT: &str = "volparossa-core-apps (= 1)";
 
 #[derive(Parser)]
 struct Args {
-    #[arg(help = "Directory extracted from the authorized application distribution")]
-    bundle: PathBuf,
+    #[arg(
+        required_unless_present = "check_core",
+        conflicts_with = "check_core",
+        help = "Directory extracted from the authorized application distribution"
+    )]
+    bundle: Option<PathBuf>,
     #[arg(
         long,
+        requires = "bundle",
         help = "Manifest SHA-256 from the independently authenticated distribution"
     )]
-    manifest_sha256: String,
+    manifest_sha256: Option<String>,
     #[arg(
         long,
+        requires = "bundle",
         help = "Request installation. By default, APT only previews changes"
     )]
     install: bool,
+    #[arg(
+        long,
+        help = "Report installed Core compatibility as JSON without modifying the system"
+    )]
+    check_core: bool,
 }
 
 enum CoreSelection {
@@ -57,14 +68,9 @@ impl CoreSelection {
 }
 
 fn select_core(bundle: &Bundle, transaction: &Transaction) -> Result<CoreSelection> {
-    if let PackageState::Installed(core) = &transaction.core {
-        ensure!(
-            core.architecture == "amd64" && debian::relation(&core.provides, CONTRACT),
-            "installed Core is incompatible with application contract 1"
-        );
-        transaction.dns.require_amd64_version(DNS, &core.version)?;
+    if let Some(version) = check_packages(&transaction.core, &transaction.dns).version()? {
         return Ok(CoreSelection::Reuse {
-            version: core.version.clone(),
+            version: version.to_owned(),
         });
     }
     for path in [
@@ -115,12 +121,19 @@ fn main() -> Result<()> {
         return Transaction::verify(Path::new(path));
     }
     let args = Args::parse();
+    if args.check_core {
+        return compatibility::report();
+    }
     ensure!(
         !args.install || nix::unistd::geteuid().is_root(),
         "application installation requires administrator authorization"
     );
     debian::check_platform()?;
-    let bundle = Bundle::open(&args.bundle, &args.manifest_sha256)?;
+    let source = args.bundle.context("application bundle is required")?;
+    let manifest = args
+        .manifest_sha256
+        .context("authorized manifest SHA-256 is required")?;
+    let bundle = Bundle::open(&source, &manifest)?;
     let app = bundle.stage_app()?;
     let app_package = debian::archive(&app, bundle.app_name())?;
     ensure!(
@@ -161,12 +174,11 @@ fn main() -> Result<()> {
     debian::apt(&archives, guard)?;
     if args.install {
         let installed = debian::installed(CORE)?;
-        installed.require_amd64_version(CORE, core.version())?;
+        let worker = debian::installed(DNS)?;
         ensure!(
-            matches!(installed, PackageState::Installed(core) if debian::relation(&core.provides, CONTRACT)),
-            "installed Core lacks the required application contract"
+            check_packages(&installed, &worker).version()? == Some(core.version()),
+            "APT did not retain the selected compatible Core package pair"
         );
-        debian::installed(DNS)?.require_amd64_version(DNS, core.version())?;
         debian::installed(bundle.app_name())?
             .require_version(bundle.app_name(), &app_package.version)?;
     }

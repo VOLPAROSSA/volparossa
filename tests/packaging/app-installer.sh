@@ -58,6 +58,8 @@ bootstrap() {
     "$candidate/install" "$@"
 }
 
+"$mail/volparossa-app-install" --check-core >"$work/status"
+grep -q '"state":"missing"' "$work/status"
 bootstrap "$mail" >"$work/preview"
 grep -q '^Inst volparossa ' "$work/preview"
 grep -q '^Inst volparossa-private-dns-worker ' "$work/preview"
@@ -76,6 +78,9 @@ cp "$work/volparossa.deb" "$mail/core.deb"
 
 build volparossa 0.1.0
 dpkg --install "$work/volparossa.deb" >/dev/null
+"$mail/volparossa-app-install" --check-core >"$work/status"
+grep -q '"state":"incompatible"' "$work/status"
+grep -q '"reason":"core_contract_unsupported"' "$work/status"
 if bootstrap "$mail" --install >"$work/refusal" 2>&1; then exit 1; fi
 grep -q 'installed Core is incompatible' "$work/refusal"
 test "$(dpkg-query -W -f='${Version}' volparossa)" = 0.1.0
@@ -86,6 +91,12 @@ bootstrap "$mail" --install
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = 'install ok installed 0.1.0-1'
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-private-dns-worker)" = 'install ok installed 0.1.0-1'
 test "$(dpkg-query -W -f='${Status}' volparossa-fixture-mail)" = 'install ok installed'
+"$cloud/volparossa-app-install" --check-core >"$work/status"
+grep -q '"schema_version":1' "$work/status"
+grep -q '"state":"compatible"' "$work/status"
+grep -q '"version":"0.1.0-1"' "$work/status"
+grep -q '"socket":"/run/volparossa/control/agent.sock"' "$work/status"
+grep -q '"operator_group":"volparossa-users"' "$work/status"
 rm "$cloud/core.deb" "$cloud/private-dns-worker.deb"
 cp /var/lib/dpkg/status "$work/status-before"
 printf '%s\n' 'sed -i "/^Package: volparossa\$/,/^\$/{s/^Version: 0.1.0-1\$/Version: 0.1.0-2/;}" /var/lib/dpkg/status' \

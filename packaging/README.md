@@ -92,6 +92,13 @@ unexpected archive before dpkg can configure the app. APT can obtain ordinary
 Debian dependencies from the system's authenticated sources. Application
 setup, profile enrollment, Core participation and grants remain explicit.
 
+`volparossa-app-install --check-core` exposes the same Debian package check to
+application setup tools. Its version 1 JSON reports `missing`, `incompatible`
+or `compatible`. A compatible result also supplies the installed version, CLI
+path, control socket and operator group. Use these paths for the app's own
+connection check. An installed package can still require explicit Core setup
+or operator access before the socket is available.
+
 Package the already reviewed inputs into one deterministic app distribution
 with `sh packaging/build-app-bundle.sh --build INPUT_DIRECTORY APP.tar.gz`.
 The generated archive contains the executable, package pair, app package and
