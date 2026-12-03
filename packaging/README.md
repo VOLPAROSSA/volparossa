@@ -92,6 +92,14 @@ unexpected archive before dpkg can configure the app. APT can obtain ordinary
 Debian dependencies from the system's authenticated sources. Application
 setup, profile enrollment, Core participation and grants remain explicit.
 
+Package the already reviewed inputs into one deterministic app distribution
+with `sh packaging/build-app-bundle.sh --build INPUT_DIRECTORY APP.tar.gz`.
+The generated archive contains the executable, package pair, app package and
+manifest. Authenticate the complete archive through the approved release
+channel before handing it to users. After extracting it, `installer/install`
+previews the transaction and `installer/install --install` requests elevation
+only for the Debian package transaction.
+
 ## Building the packages
 
 Both builders use the workspace version and the same Debian revision from

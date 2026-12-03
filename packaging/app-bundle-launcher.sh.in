@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+set -eu
+directory=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+set -- "$directory/volparossa-app-install" "$directory" --manifest-sha256 '@MANIFEST_SHA256@' "$@"
+case $# in
+    4) exec "$@" ;;
+    5) [ "$5" = --install ] || exit 64 ;;
+    *) exit 64 ;;
+esac
+if [ "$(id -u)" -eq 0 ]; then
+    exec "$@"
+fi
+exec /usr/bin/sudo -- "$@"

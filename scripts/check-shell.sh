@@ -15,6 +15,8 @@ fi
 set -- \
     packaging/test-collect-cargo-licenses.sh \
     packaging/build-deb.sh \
+    packaging/build-app-bundle.sh \
+    packaging/app-bundle-launcher.sh.in \
     packaging/build-private-dns-worker-deb.sh \
     packaging/volparossa-mpquic-launch \
     packaging/collect-cargo-licenses.sh \

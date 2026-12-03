@@ -23,8 +23,6 @@ build() {
     dpkg-deb --root-owner-group --build "$root" "$work/$name.deb" >/dev/null
 }
 
-digest() { sha256sum <"$1" | cut -d ' ' -f1; }
-
 require_absent() {
     if dpkg-query -W "$1" >/dev/null 2>&1; then
         printf 'Unexpected package: %s\n' "$1" >&2
@@ -38,22 +36,26 @@ build volparossa-private-dns-worker 0.1.0-1
 
 for app in volparossa-fixture-mail volparossa-fixture-cloud; do
     build "$app" 1 'Depends: volparossa, volparossa-core-apps (= 1)'
-    mkdir "$work/$app"
-    mv "$work/$app.deb" "$work/$app/app.deb"
-    cp "$work/volparossa.deb" "$work/$app/core.deb"
-    cp "$work/volparossa-private-dns-worker.deb" "$work/$app/private-dns-worker.deb"
-    bundle=$work/$app
-    printf '{"version":1,"app_package":"%s","app_sha256":"%s","core_sha256":"%s","dns_sha256":"%s"}\n' \
-        "$app" "$(digest "$bundle/app.deb")" "$(digest "$bundle/core.deb")" \
-        "$(digest "$bundle/private-dns-worker.deb")" >"$bundle/manifest.json"
+    inputs=$work/inputs-$app
+    mkdir "$inputs" "$work/$app"
+    mv "$work/$app.deb" "$inputs/app.deb"
+    cp "$work/volparossa.deb" "$inputs/core.deb"
+    cp "$work/volparossa-private-dns-worker.deb" "$inputs/private-dns-worker.deb"
+    cp /proof/volparossa-app-install "$inputs/"
+    sh /proof/build-app-bundle.sh --preview "$inputs" "$work/$app.tar.gz"
+    test ! -e "$work/$app.tar.gz"
+    sh /proof/build-app-bundle.sh --build "$inputs" "$work/$app.tar.gz"
+    tar -xzf "$work/$app.tar.gz" -C "$work/$app"
 done
 
-mail=$work/volparossa-fixture-mail
-cloud=$work/volparossa-fixture-cloud
+sh /proof/build-app-bundle.sh --build "$work/inputs-volparossa-fixture-mail" "$work/repeat.tar.gz"
+cmp "$work/volparossa-fixture-mail.tar.gz" "$work/repeat.tar.gz"
+mail=$work/volparossa-fixture-mail/installer
+cloud=$work/volparossa-fixture-cloud/installer
 bootstrap() {
     candidate=$1
     shift
-    /proof/volparossa-app-install "$candidate" --manifest-sha256 "$(digest "$candidate/manifest.json")" "$@"
+    "$candidate/install" "$@"
 }
 
 bootstrap "$mail" >"$work/preview"
@@ -61,6 +63,11 @@ grep -q '^Inst volparossa ' "$work/preview"
 grep -q '^Inst volparossa-private-dns-worker ' "$work/preview"
 require_absent volparossa
 
+cp "$mail/manifest.json" "$work/original-manifest.json"
+printf ' ' >>"$mail/manifest.json"
+if bootstrap "$mail" --install >"$work/refusal" 2>&1; then exit 1; fi
+grep -q 'manifest SHA-256 differs' "$work/refusal"
+cp "$work/original-manifest.json" "$mail/manifest.json"
 printf 'tampered' >>"$mail/core.deb"
 if bootstrap "$mail" --install >"$work/refusal" 2>&1; then exit 1; fi
 grep -q 'core.deb SHA-256 differs' "$work/refusal"
