@@ -1,5 +1,5 @@
 name: Alpha production-helper topology
-run-name: ${{ inputs.scenario || 'datapath' }} — ${{ (inputs.scenario == 'transaction-abci' || inputs.scenario == 'transaction-abci-bank') && 'isolated transaction TEST proof' || 'production-helper proof' }}
+run-name: ${{ inputs.scenario || 'datapath' }} — ${{ inputs.scenario == 'mail-offline-runtime' && 'offline runtime installation' || (inputs.scenario == 'transaction-abci' || inputs.scenario == 'transaction-abci-bank') && 'isolated transaction TEST proof' || 'production-helper proof' }}
 
 on:
   workflow_dispatch:
@@ -83,6 +83,7 @@ on:
           - agent-cooperative-browser
           - agent-cooperative-browser-discovered
           - agent-cooperative-mail
+          - mail-offline-runtime
           - agent-public-collection
           - agent-public-network-sources
           - agent-task-graph
@@ -145,12 +146,31 @@ jobs:
     with:
       image_revision: ${{ inputs.image_revision }}
 
+  mail-offline-runtime:
+    if: inputs.scenario == 'mail-offline-runtime'
+    name: Debian 13 offline public Mail AI runtime installation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install verified inputs under the desktop UID without network access
+        run: bash tests/integration/mail-offline-runtime.sh
+      - name: Retain the closed offline installation receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mail-ai-offline-runtime-${{ github.run_id }}
+          path: ${{ runner.temp }}/mail-ai-offline-runtime.json
+          if-no-files-found: error
+          retention-days: 14
+
   alpha-topology:
     permissions:
       contents: read
       actions: read
     name: ${{ (inputs.scenario == 'transaction-abci' || inputs.scenario == 'transaction-abci-bank') && 'Debian 13 KVM four-validator TEST interoperability' || 'Debian 13 KVM twelve-node smoke' }}
-    if: inputs.scenario != 'image-immich' && inputs.scenario != 'browser-native-capacity'
+    if: inputs.scenario != 'image-immich' && inputs.scenario != 'browser-native-capacity' && inputs.scenario != 'mail-offline-runtime'
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.scenario == 'browser-native-source' && 360 || inputs.scenario == 'agent-native-coding' && 240 || inputs.scenario == 'agent-autonomous-aggregation' && 180 || (inputs.scenario == 'signal-backup' || inputs.scenario == 'signal-backup-fragments' || inputs.scenario == 'signal-mailbox' || inputs.scenario == 'private-storage-maintenance') && 150 || 120 }}
 

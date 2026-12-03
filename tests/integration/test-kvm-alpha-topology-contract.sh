@@ -33,7 +33,7 @@ aliases = dict(re.findall(r"inputs.scenario == '([^']+)' && '([^']+)'", normaliz
 canonical = {aliases.get(option, option) for option in dispatch}
 focused = json.loads(workflow.split("      FOCUSED_SCENARIOS: >-\n", 1)[1].split("\n\n", 1)[0])
 assert len(focused) == len(set(focused))
-assert set(focused) == canonical - {"alpha", "datapath", "image-immich", "browser-native-capacity"}
+assert set(focused) == canonical - {"alpha", "datapath", "image-immich", "browser-native-capacity", "mail-offline-runtime"}
 assert "inputs.scenario || 'datapath'" in normalize
 assert "uses: ./.github/workflows/image-immich-peer.yml" in workflow
 guard = "!contains(fromJSON(env.FOCUSED_SCENARIOS), env.VOLPAROSSA_ALPHA_SCENARIO)"
@@ -542,11 +542,14 @@ assert scenario_selector == (
     "inputs.scenario == 'content-custody-mail-scheduled' && 'content-custody' || "
     "inputs.scenario == 'browser-native-source' && 'browser-network' || inputs.scenario || 'datapath' }}")
 topology_job = workflow.split('\n  alpha-topology:\n', 1)[1]
-# Capacity measurement and Immich each own a separate job on the public runner.
-dispatch = "if: inputs.scenario != 'image-immich' && inputs.scenario != 'browser-native-capacity'"
-assert dispatch in topology_job.split("runs-on:", 1)[0]
-for choice in ("image-immich", "browser-native-capacity"):
+dispatch = (
+    "if: inputs.scenario != 'image-immich' && inputs.scenario != 'browser-native-capacity'"
+    " && inputs.scenario != 'mail-offline-runtime'")
+assert next(line.strip() for line in topology_job.splitlines() if line.strip().startswith("if:")) == dispatch
+for choice in ("image-immich", "browser-native-capacity", "mail-offline-runtime"):
     assert f"if: inputs.scenario == '{choice}'" in workflow
+offline_job = workflow.split('\n  mail-offline-runtime:\n', 1)[1].split('\n  alpha-topology:\n', 1)[0]
+assert "run: bash tests/integration/mail-offline-runtime.sh" in offline_job
 timeout_line = next(line.strip() for line in topology_job.splitlines() if line.strip().startswith('timeout-minutes:'))
 # Native Codex is built from pinned source before the guest trial; only that
 # scenario gets a 240-minute window. Keep all existing scenario bounds intact.

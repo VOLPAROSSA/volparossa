@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Explicit, guest-only provisioning. Preview never creates files or uses the network.
+"""Explicit pinned runtime provisioning. Preview never writes or uses the network.
 
 Original wheels, licenses and model card stay under the new private root. This
-is an operator-invoked development tool, not an agent auto-download mechanism.
+tool downloads only in an acknowledged disposable guest; owner installation
+accepts verified offline inputs only. Neither mode enables agent auto-downloads.
 """
 
 import argparse
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import os
@@ -443,6 +445,46 @@ def run_checked(command, environment, root, deadline):
     subprocess.run(command, env=environment, cwd=root, check=True, timeout=remaining)
 
 
+def install_runtime(pins, root, deadline, budget_bytes):
+    wheels = root / "wheels"
+    expanded = sum(wheel_expanded_bytes(wheels / item["path"]) for item in pins["wheels"])
+    require(download_total(pins) + expanded + RESERVE_BYTES <= budget_bytes,
+            "verified wheel expansion exceeds explicit disk budget")
+    runtime = root / "venv"
+    venv.EnvBuilder(with_pip=False, symlinks=True).create(runtime)
+    runtime.chmod(0o700)
+    python = str(runtime / "bin/python3")
+    pip_wheel = str(wheels / next(item["path"] for item in pins["wheels"] if item["name"] == "pip"))
+    environment = {
+        "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TMPDIR": str(root / "tmp"),
+        "HF_HOME": str(root / "cache"), "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1",
+        "HF_HUB_DISABLE_XET": "1", "DO_NOT_TRACK": "1", "CUDA_VISIBLE_DEVICES": "",
+    }
+    run_checked([python, "-I", "-B", "-c", CHECK_WHEEL_GRAPH, pip_wheel,
+                 str(root / "model-pins.json"), str(wheels)], environment, root, deadline)
+    run_checked([python, "-I", "-B", "-c", RUN_PINNED_PIP, pip_wheel,
+                 "--isolated", "--disable-pip-version-check", "install", "--no-index",
+                 "--no-deps", "--require-hashes", "--only-binary=:all:", "--no-compile",
+                 "--no-cache-dir", "--find-links", str(wheels),
+                 "--requirement", str(root / "requirements.lock")], environment, root, deadline)
+    run_checked([python, "-I", "-B", "-m", "pip", "--isolated",
+                 "--disable-pip-version-check", "check"], environment, root, deadline)
+    run_checked([python, "-I", "-B", "-c",
+                 "import torch,transformers,peft;"
+                 "assert torch.__version__=='2.14.0+cpu' and torch.version.cuda is None;"
+                 "assert transformers.__version__=='5.16.1' and peft.__version__=='0.20.0';"
+                 "print('OFFLINE_CPU_RUNTIME_IMPORT_OK')"], environment, root, deadline)
+    if "task_graph_decoder" in pins:
+        run_checked([python, "-I", "-B", "-c", CHECK_GRAPH_DECODER], environment, root, deadline)
+    if "native_cpu_converter" in pins:
+        run_checked([python, "-I", "-B", "-c", "import sentencepiece;"
+                     "assert sentencepiece.__version__=='0.2.1';"
+                     "assert callable(sentencepiece.SentencePieceProcessor);"
+                     "print('OFFLINE_NATIVE_CONVERTER_IMPORT_OK')"], environment, root, deadline)
+    return runtime, expanded, environment
+
+
 def native_cpu_options(args):
     source = getattr(args, "native_cpu_source", None)
     build = getattr(args, "native_cpu_build", None)
@@ -479,6 +521,154 @@ def provision_native_cpu(args, root, python, environment, deadline, used_bytes):
             "backend_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest()}
 
 
+def offline_platform():
+    require(os.getuid() == os.geteuid() and os.geteuid() != 0,
+            "offline installation requires an unprivileged owner")
+    require(sys.implementation.name == "cpython" and sys.version_info[:2] == (3, 13)
+            and platform.system() == "Linux" and platform.machine() == "x86_64",
+            "offline installation requires CPython 3.13 on Linux x86_64")
+    release = platform.freedesktop_os_release()
+    require(release.get("ID") == "debian" and release.get("VERSION_ID") == "13",
+            "offline installation requires Debian 13")
+    for executable in ("bwrap", "prlimit", "nice", "ionice"):
+        path = Path("/usr/bin") / executable
+        require(path.is_file() and os.access(path, os.X_OK), "missing fixed worker prerequisite")
+
+
+def offline_destination_ancestors(parent):
+    chain = [*reversed(parent.parents), parent]
+    trusted = {0, os.geteuid()}
+    for index, directory in enumerate(chain):
+        info = directory.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid in trusted,
+                "destination ancestor must be a real trusted-owner directory")
+        if info.st_mode & 0o022:
+            require(info.st_mode & stat.S_ISVTX and index + 1 < len(chain)
+                    and chain[index + 1].lstat().st_uid in trusted,
+                    "destination ancestor permits foreign replacement")
+
+
+def offline_install_root(args):
+    require(args.yes and not args.disposable_guest,
+            "offline installation requires --yes without --disposable-guest")
+    require(args.model_profile == LARGE_MODEL_PROFILE and not args.task_graph_decoder
+            and args.native_cpu_source is None and args.native_cpu_build is None,
+            "offline installation supports only the pinned 360M CPU profile")
+    offline_platform()
+    require(args.root is not None and args.input_root is not None
+            and type(args.budget_bytes) is int and args.budget_bytes > 0,
+            "offline installation requires --input-root --root NEW_PATH --budget-bytes N")
+    root, source = Path(args.root), Path(args.input_root)
+    require(root.is_absolute() and len(root.parts) >= 3 and root == root.resolve(),
+            "root must be absolute, explicit and have no symlink components")
+    require(not root.exists() and not root.is_symlink(), "root must not already exist")
+    offline_destination_ancestors(root.parent)
+    parent = root.parent.stat()
+    require(stat.S_ISDIR(parent.st_mode) and parent.st_uid == os.geteuid()
+            and stat.S_IMODE(parent.st_mode) == 0o700,
+            "root parent must be an existing private owner directory")
+    require(source.is_absolute() and source == source.resolve() and source.is_dir()
+            and not root.is_relative_to(source) and not source.is_relative_to(root),
+            "input root must be canonical, existing and separate from the final root")
+    return root, source
+
+
+@contextmanager
+def input_directory(parent, name, names):
+    descriptor = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                         dir_fd=parent)
+    try:
+        observed = set()
+        with os.scandir(descriptor) as entries:
+            for entry in entries:
+                observed.add(entry.name)
+                require(len(observed) <= len(names), "unexpected offline input inventory")
+        require(observed == names, "offline input inventory differs from pinned files")
+        yield descriptor
+    finally:
+        os.close(descriptor)
+
+
+def copy_pinned_input(directory, item, target, deadline):
+    descriptor = os.open(item["path"], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    with os.fdopen(descriptor, "rb") as source:
+        info = os.fstat(source.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size == item["bytes"],
+                "offline input is not the pinned regular file")
+        digest, remaining = hashlib.sha256(), item["bytes"]
+        with target.open("xb") as output:
+            while remaining:
+                require(time.monotonic() < deadline, "offline installation deadline expired")
+                block = source.read(min(1024 * 1024, remaining))
+                require(block, "truncated offline input")
+                output.write(block)
+                digest.update(block)
+                remaining -= len(block)
+            require(not source.read(1) and digest.hexdigest() == item["sha256"],
+                    "offline input size or SHA256 differs")
+        after = os.fstat(source.fileno())
+        require((after.st_size, after.st_mtime_ns, after.st_ctime_ns, after.st_nlink)
+                == (info.st_size, info.st_mtime_ns, info.st_ctime_ns, 1), "offline input changed")
+
+
+def write_offline_receipt(root, report):
+    pending = root / ".provision-report.json"
+    with pending.open("xb") as target:
+        target.write((json.dumps(report, indent=2) + "\n").encode())
+        target.flush()
+        os.fsync(target.fileno())
+    os.link(pending, root / "provision-report.json")
+    pending.unlink()
+
+
+def install_offline(args, pins):
+    root, source = offline_install_root(args)
+    total = download_total(pins)
+    require(args.budget_bytes >= total + RESERVE_BYTES, "budget cannot hold pinned offline inputs")
+    require(shutil.disk_usage(root.parent).free >= args.budget_bytes,
+            "free disk space is below the explicit budget")
+    deadline = time.monotonic() + args.timeout_seconds
+    previous_umask = os.umask(0o077)
+    try:
+        with ExitStack() as stack:
+            input_root = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            stack.callback(os.close, input_root)
+            inputs = {
+                name: stack.enter_context(input_directory(
+                    input_root, name, {item["path"] for item in pins[group]}))
+                for name, group in (("model", "files"), ("wheels", "wheels"))
+            }
+            root.mkdir(mode=0o700)
+            for name in ("model", "wheels", "tmp", "cache"):
+                (root / name).mkdir(mode=0o700)
+            for name, group in (("model", "files"), ("wheels", "wheels")):
+                for item in pins[group]:
+                    copy_pinned_input(inputs[name], item, root / name / item["path"], deadline)
+        pin_bytes, requirements = retained_pin_files(pins)
+        for name, body in (("model-pins.json", pin_bytes), ("requirements.lock", requirements)):
+            with (root / name).open("xb") as target:
+                target.write(body)
+        runtime, expanded, _environment = install_runtime(pins, root, deadline, args.budget_bytes)
+        report = {
+            "format_version": 1, "success": True, "installation": "offline-owner",
+            "owner_uid": os.geteuid(), "platform": "cpython-3.13-linux-x86_64",
+            "python_version": sys.version.split()[0], "model_profile": args.model_profile,
+            "runtime_root": str(runtime), "model_root": str(root / "model"),
+            "model_id": pins["model_id"], "revision": pins["revision"],
+            "input_bytes": total, "wheel_expanded_bytes": expanded,
+            "budget_bytes": args.budget_bytes, "installed_wheels": len(pins["wheels"]),
+            "model_pins_sha256": hashlib.sha256(pin_bytes).hexdigest(),
+            "requirements_sha256": hashlib.sha256(requirements).hexdigest(),
+            "wheel_pins_sha256": hashlib.sha256(json.dumps(
+                pins["wheels"], sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+            "training_performed": False, "runtime_autofetch_enabled": False, "network_required": False,
+        }
+        write_offline_receipt(root, report)
+        print(json.dumps(report), flush=True)
+    finally:
+        os.umask(previous_umask)
+
+
 def execute(args, pins):
     require(("native_cpu_converter" in pins) == (native_cpu_options(args) is not None),
             "native converter dependencies and explicit source/build selection differ")
@@ -511,43 +701,8 @@ def execute(args, pins):
             shutil.copyfile(license_root / "openai-whisper-MIT.txt", notices / "OpenAI-MIT.txt")
             shutil.copyfile(license_root / "mqvpn-Apache-2.0.txt", notices / "Apache-2.0.txt")
         verify_weight_set(pins, model, deadline)
-        expanded = sum(wheel_expanded_bytes(wheels / x["path"]) for x in pins["wheels"])
-        # Original wheels remain for license/provenance. No bytecode compilation;
-        # the reserve covers venv metadata/scripts and bounded pip temporaries.
-        require(total + expanded + RESERVE_BYTES <= args.budget_bytes,
-                "verified wheel expansion exceeds explicit disk budget")
-        runtime = root / "venv"
-        venv.EnvBuilder(with_pip=False, symlinks=True).create(runtime)
-        runtime.chmod(0o700)
+        runtime, expanded, environment = install_runtime(pins, root, deadline, args.budget_bytes)
         python = str(runtime / "bin/python3")
-        pip_wheel = str(wheels / next(x["path"] for x in pins["wheels"] if x["name"] == "pip"))
-        environment = {
-            "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TMPDIR": str(temporary),
-            "HF_HOME": str(root / "cache"), "HF_HUB_OFFLINE": "1",
-            "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1",
-            "HF_HUB_DISABLE_XET": "1", "DO_NOT_TRACK": "1", "CUDA_VISIBLE_DEVICES": "",
-        }
-        run_checked([python, "-I", "-B", "-c", CHECK_WHEEL_GRAPH, pip_wheel,
-                     str(root / "model-pins.json"), str(wheels)], environment, root, deadline)
-        run_checked([python, "-I", "-B", "-c", RUN_PINNED_PIP, pip_wheel,
-                     "--isolated", "--disable-pip-version-check", "install", "--no-index",
-                     "--no-deps", "--require-hashes", "--only-binary=:all:", "--no-compile",
-                     "--no-cache-dir", "--find-links", str(wheels),
-                     "--requirement", str(root / "requirements.lock")], environment, root, deadline)
-        run_checked([python, "-I", "-B", "-m", "pip", "--isolated",
-                     "--disable-pip-version-check", "check"], environment, root, deadline)
-        run_checked([python, "-I", "-B", "-c",
-                     "import torch,transformers,peft;"
-                     "assert torch.__version__=='2.14.0+cpu' and torch.version.cuda is None;"
-                     "assert transformers.__version__=='5.16.1' and peft.__version__=='0.20.0';"
-                     "print('OFFLINE_CPU_RUNTIME_IMPORT_OK')"], environment, root, deadline)
-        if "task_graph_decoder" in pins:
-            run_checked([python, "-I", "-B", "-c", CHECK_GRAPH_DECODER], environment, root, deadline)
-        if "native_cpu_converter" in pins:
-            run_checked([python, "-I", "-B", "-c", "import sentencepiece;"
-                         "assert sentencepiece.__version__=='0.2.1';"
-                         "assert callable(sentencepiece.SentencePieceProcessor);"
-                         "print('OFFLINE_NATIVE_CONVERTER_IMPORT_OK')"], environment, root, deadline)
         native_backend = provision_native_cpu(args, root, python, environment, deadline,
                                              total + expanded + RESERVE_BYTES)
         report = {
@@ -585,9 +740,12 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--preview", action="store_true", help="default: no writes or network")
     mode.add_argument("--execute", action="store_true")
+    mode.add_argument("--install-offline", action="store_true",
+                      help="install verified raw 360M model/wheels as their unprivileged Debian 13 owner")
+    parser.add_argument("--input-root", help="canonical directory containing original model/ and wheels/")
     parser.add_argument("--yes", action="store_true")
     parser.add_argument("--disposable-guest", action="store_true")
-    parser.add_argument("--root", help="new private absolute guest directory; must not exist")
+    parser.add_argument("--root", help="new private absolute directory; must not exist")
     parser.add_argument("--budget-bytes", type=int, help="maximum downloads plus expanded runtime")
     parser.add_argument("--timeout-seconds", type=int, default=1800)
     parser.add_argument("--model-profile", choices=PROFILES, default=DEFAULT_MODEL_PROFILE)
@@ -598,8 +756,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         require(1 <= args.timeout_seconds <= 3600, "timeout must be 1..3600 seconds")
+        require(args.install_offline or args.input_root is None,
+                "--input-root is only valid with --install-offline")
         native_backend = native_cpu_options(args)
         pins = load_pins(args.model_profile, args.task_graph_decoder, native_backend is not None)
+        if args.install_offline:
+            install_offline(args, pins)
+            return 0
         plan = {
             "mode": "execute" if args.execute else "preview", "root": args.root,
             "model_id": pins["model_id"], "revision": pins["revision"], "wheel_count": len(pins["wheels"]),

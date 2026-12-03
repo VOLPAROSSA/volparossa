@@ -430,6 +430,25 @@ BF16 parameters; the worker checks and reports the actual loaded dtype. There is
 FP32 fallback, automatic installation, training or compatible 135M adapter for this profile.
 The original 135M and 360M profiles retain their existing FP32 execution and model identities.
 
+For an offline owner installation of `smollm2-360m-v1`, use the installer from a
+reviewed Core revision on Debian 13 amd64 with CPython 3.13, `python3-venv`,
+bubblewrap, `prlimit`, `nice` and `ionice`. The absolute input directory contains
+the original `model/` and `wheels/` files from the pinned acquisition. Use a new
+destination inside an existing owner-private directory with mode 0700 under
+paths controlled by root or the installing account.
+
+```sh
+python3 -I -B workers/volparossa-ml/provision.py --install-offline --yes \
+  --model-profile smollm2-360m-v1 --input-root /absolute/raw-inputs \
+  --root /absolute/private/public-ai --budget-bytes 3221225472
+```
+
+The installer verifies the inputs against the trusted Core pins, creates the
+virtual environment in its final location and writes `provision-report.json`
+after the offline dependency and CPU import checks pass. Use the reported
+`model_root` and `runtime_root` when configuring public compute. Starting the
+public service and granting peer trust remain explicit operator actions.
+
 Select the same `--model-profile` when explicitly provisioning the model, starting its
 `compute serve` broker, and enrolling a new `compute peer document` task. `compute run`
 also accepts it. Discovery filters for the chosen base profile; manual enrollment checks the
