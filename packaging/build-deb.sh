@@ -44,16 +44,15 @@ script_directory=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 repository_directory=$(CDPATH='' cd -- "$script_directory/.." && pwd)
 native_launcher=$script_directory/volparossa-mpquic-launch
 
-for command_name in awk cargo dpkg-deb find head install jq md5sum mktemp rm sed sha256sum sort touch xargs; do
+for command_name in awk cargo dpkg dpkg-deb find install jq md5sum mktemp rm sed sha256sum sort touch xargs; do
     if ! command -v "$command_name" >/dev/null 2>&1; then
         printf 'Required packaging command is missing: %s\n' "$command_name" >&2
         exit 1
     fi
 done
 
-version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$repository_directory/Cargo.toml" | head -n 1)
-if [ -z "$version" ]; then
-    printf '%s\n' 'Cannot determine workspace version from Cargo.toml.' >&2
+if ! version=$(sh "$script_directory/debian/version.sh" "$repository_directory"); then
+    printf '%s\n' 'Cannot determine the shared Debian package version.' >&2
     exit 1
 fi
 

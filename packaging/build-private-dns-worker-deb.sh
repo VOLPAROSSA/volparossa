@@ -17,7 +17,7 @@ case $mode in --preview) usage; exit 0 ;; --build) usage ;; *) usage >&2; exit 6
 # shellcheck source=/dev/null
 [ "$(. /etc/os-release; printf '%s:%s' "$ID" "$VERSION_ID")" = debian:13 ] || exit 77
 [ "$(dpkg --print-architecture)" = amd64 ] || exit 77
-for tool in cmake cc pkg-config dpkg-deb sha256sum install mktemp find touch sed head; do
+for tool in cmake cc pkg-config dpkg dpkg-deb sha256sum install mktemp find touch sed; do
     command -v "$tool" >/dev/null 2>&1 || { printf 'Missing build tool: %s\n' "$tool" >&2; exit 69; }
 done
 pkg-config --atleast-version=1.26.1 libunbound || {
@@ -26,8 +26,7 @@ pkg-config --atleast-version=1.26.1 libunbound || {
 }
 [ -r /usr/share/dns/root.key ] && [ -r /usr/share/dns/root.hints ] || exit 77
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
-version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$root/Cargo.toml" | head -n 1)
-case $version in ''|*[!0-9.]*) exit 65 ;; esac
+version=$(sh "$root/packaging/debian/version.sh" "$root")
 epoch=${SOURCE_DATE_EPOCH:-0}
 case $epoch in ''|*[!0-9]*) exit 65 ;; esac
 export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH="$epoch"

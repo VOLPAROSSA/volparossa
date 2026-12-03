@@ -15,11 +15,13 @@ fi
 set -- \
     packaging/test-collect-cargo-licenses.sh \
     packaging/build-deb.sh \
+    packaging/build-private-dns-worker-deb.sh \
     packaging/volparossa-mpquic-launch \
     packaging/collect-cargo-licenses.sh \
     packaging/debian/postinst \
     packaging/debian/postrm \
     packaging/debian/prerm \
+    packaging/debian/version.sh \
     tests/packaging/debian13-package-lifecycle.sh \
     tests/packaging/test-package-lifecycle-contract.sh \
     tests/packaging/test-native-launcher.sh \

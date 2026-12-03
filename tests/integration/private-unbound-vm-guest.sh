@@ -36,8 +36,7 @@ sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-re
     ./libunbound8_1.26.1-0+deb13u1_amd64.deb ./libunbound-dev_1.26.1-0+deb13u1_amd64.deb dns-root-data
 cd "$root"
 SOURCE_DATE_EPOCH=0 sh packaging/build-private-dns-worker-deb.sh --build
-version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
-case $version in ''|*[!0-9.]*) exit 65 ;; esac
+version=$(sh packaging/debian/version.sh "$root")
 worker=volparossa-private-dns-worker_${version}_amd64.deb
 sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends "$root/dist/$worker"
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-private-dns-worker)" = "install ok installed $version"

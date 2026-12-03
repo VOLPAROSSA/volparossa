@@ -3060,7 +3060,8 @@ if [ "$scenario" = dns-cache ] || [ "$scenario" = reciprocity-private-dns ]; the
 fi
 if [ "$scenario" = alpha ] && [ "$private_dns_status" -eq 0 ] && [ "$package_status" -eq 0 ] && [ "$topology_status" -eq 0 ]; then
     core_version=$(dpkg-deb -f /home/vpci/volparossa.deb Version)
-    case $core_version in ''|*[!0-9.]*) exit 65 ;; esac
+    expected_package_version=$(sh packaging/debian/version.sh /home/vpci/source)
+    [ "$core_version" = "$expected_package_version" ] || exit 65
     worker=volparossa-private-dns-worker_${core_version}_amd64.deb
     [ -f "dist/$worker" ] && [ ! -L "dist/$worker" ] && [ "$(stat -c %s "dist/$worker")" -le 16777216 ] || exit 65
     (cd dist && sha256sum --check --strict /home/vpci/private-unbound-worker.sha256)
