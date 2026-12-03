@@ -37,8 +37,9 @@ app reused it. Mail opened from the desktop entry and displayed the Thunderbird
 account form. In a separate twelve-node trial, Mail attached to the running
 packaged Core while Cloud used that same client for authorized protected
 storage and survivor recovery. The trial verified the same Core process, socket
-and identity throughout. Further app installers, writable Cloud synchronization
-and authorized distribution remain active.
+and identity throughout. The optional Stalwart owner mailbox now uses the same
+installer and stays disabled until the owner sets it up. Further app installers,
+writable Cloud synchronization and authorized distribution remain active.
 [Mail installer evidence](status/applications.md#mail-shared-debian-installation)
 
 Choose complete executable slices by shared dependency, demonstrated failure and
