@@ -1847,6 +1847,7 @@ copy_artifacts() {
         a07-native-after.txt a07-native-after.json \
         a07-removal.json a07-evidence.json \
         tls-policy-server.log a08-exit-host-lookup.txt \
+        a08-disconnect.out a08-disconnect.err a08-disconnect-exit-status \
         a08-dns-udp.json a08-dns-udp.err a08-dns-tcp.json a08-dns-tcp.err \
         a08-client.json a08-client.err a08-destination.json a08-evidence.json \
         a08-dns-udp-completion-events.txt a08-dns-tcp-completion-events.txt \
@@ -8608,10 +8609,13 @@ OBSERVED_BLOCKER=NONE
 PHASE=a07-complete
 
 PHASE=a08-reset-mpquic-route
+a08_disconnect_status=0
 "$binary_directory/volparossa" \
     --control-socket "$WORK/runtime-client/control/agent.sock" disconnect \
     >"$WORK/a08-disconnect.out" 2>"$WORK/a08-disconnect.err" \
-    || fail A08_MPQUIC_ROUTE_DISCONNECT_FAILED
+    || a08_disconnect_status=$?
+printf '%s\n' "$a08_disconnect_status" >"$WORK/a08-disconnect-exit-status"
+[ "$a08_disconnect_status" -eq 0 ] || fail A08_MPQUIC_ROUTE_DISCONNECT_FAILED
 attempt=0
 while [ "$attempt" -lt 300 ]; do
     "$binary_directory/volparossa" \

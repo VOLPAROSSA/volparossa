@@ -42,8 +42,10 @@ kept the same Core process, socket and identity. The guest package phase exited
 with status zero, and Mail `0.1.7-2` ships the same Core setup and socket
 adapter bytes. The subsequent topology stopped at
 `A08_MPQUIC_ROUTE_DISCONNECT_FAILED`, and the workflow retained the successful
-package receipt with the failed topology report. The remaining app checkpoints
-include live Cloud storage and authorized release distribution.
+package receipt with the failed topology report. The original export omitted
+the failing command's output and status. The harness now retains those files
+for diagnosis. The remaining app checkpoints include live Cloud storage and
+authorized release distribution.
 [Package and topology receipts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47135816800/attempts/1)
 
 ## Mail Linux and public AI
