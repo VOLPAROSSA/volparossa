@@ -27,21 +27,21 @@
   {
     "repository": "VOLPAROSSA/volparossa-mail",
     "workflow": ".github/workflows/mail-debian-package.yml",
-    "revision": "5b2e200f6628da7195fd9e68b79429a34010f9be",
-    "run": 47137872446,
+    "revision": "8bc91214bd63c429a814659f87c65f15e1b7a07e",
+    "run": 47150026737,
     "attempt": 1,
-    "artifact": 15743125022,
-    "name": "mail-debian-5b2e200f6628da7195fd9e68b79429a34010f9be",
-    "bytes": 152023425,
-    "sha256": "534775e72dad361d4c0ce8f94f4d4ad214ff27d98736e6bc7b51e1901eb596df",
+    "artifact": 15748833747,
+    "name": "mail-debian-8bc91214bd63c429a814659f87c65f15e1b7a07e",
+    "bytes": 152042523,
+    "sha256": "3f1b3a9175092744746bde3310e99aea22aa033c910bae0bde92d1db7ad039ee",
     "files": {
-      "volparossa-mail_0.1.7-2_amd64.deb": {
-        "bytes": 151978476,
-        "sha256": "9a8635f1a4ad5a9a2596f280d3b261719b8460410f57609336d0b94e55d3ed65",
+      "volparossa-mail_0.1.7-3_amd64.deb": {
+        "bytes": 151997348,
+        "sha256": "ec51b2ac7d0edc91b26fa5efeef0d36f24227a53b6963a9cab0bf992376da2a4",
         "output": "app.deb"
       },
-      "volparossa-mail_0.1.7-2_amd64.deb.sha256": {"bytes": 100},
-      "package-proof.json": {"bytes": 659}
+      "volparossa-mail_0.1.7-3_amd64.deb.sha256": {"bytes": 100},
+      "package-proof.json": {"bytes": 660}
     }
   },
   {
