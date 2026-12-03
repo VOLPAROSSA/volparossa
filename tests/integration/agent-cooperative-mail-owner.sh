@@ -15,7 +15,13 @@ mail_ai_owner_guard() {
 }
 
 mail_ai_owner_prepare() {
+    PHASE=agent-cooperative-mail-owner-guest
     mail_ai_owner_guard || return "$?"
+    PHASE=agent-cooperative-mail-owner-tools
+    for mail_ai_tool in groupadd groupdel useradd userdel; do
+        command -v "$mail_ai_tool" >/dev/null || return 1
+    done
+    PHASE=agent-cooperative-mail-owner-preconditions
     [ "${mail_ai_owner_group_created:-no}" = no ] \
         && [ "${mail_ai_owner_account_created:-no}" = no ] \
         && [ "${mail_ai_owner_home_created:-no}" = no ] || return 1
@@ -32,22 +38,25 @@ mail_ai_owner_prepare() {
     fi
     [ ! -e "$mail_ai_home" ] && [ ! -L "$mail_ai_home" ] || return 1
     getent group volparossa-users >/dev/null || return 1
+    PHASE=agent-cooperative-mail-owner-group
     groupadd "$mail_ai_account" || return 1
     mail_ai_owner_group_created=yes
     mail_ai_owner_group_entry=$(getent group "$mail_ai_account") || return 1
     mail_ai_gid=$(printf '%s\n' "$mail_ai_owner_group_entry" | cut -d: -f3)
     [ "$mail_ai_gid" -gt 0 ] || return 1
-    useradd --no-create-home --no-user-group --no-log-init --gid "$mail_ai_gid" \
-        --groups volparossa-users --home-dir "$mail_ai_home" --shell /usr/sbin/nologin \
-        --password '!' --key CREATE_MAIL_SPOOL=no \
+    PHASE=agent-cooperative-mail-owner-account
+    useradd --no-create-home --gid "$mail_ai_gid" --groups volparossa-users \
+        --home-dir "$mail_ai_home" --shell /usr/sbin/nologin --password '!' \
         --comment "VOLPAROSSA Mail AI $RUN_ID" "$mail_ai_account" || return 1
     mail_ai_owner_account_created=yes
     mail_ai_owner_passwd_entry=$(getent passwd "$mail_ai_account") || return 1
     mail_ai_uid=$(id -u "$mail_ai_account") || return 1
+    PHASE=agent-cooperative-mail-owner-groups
     [ "$mail_ai_uid" -gt 0 ] && [ "$(id -g "$mail_ai_account")" = "$mail_ai_gid" ] || return 1
     mail_ai_owner_control_gid=$(getent group volparossa-users | cut -d: -f3)
     mail_ai_owner_expected_groups=$(printf '%s\n' "$mail_ai_gid" "$mail_ai_owner_control_gid" | sort -n)
     [ "$(id -G "$mail_ai_account" | tr ' ' '\n' | sort -n)" = "$mail_ai_owner_expected_groups" ] || return 1
+    PHASE=agent-cooperative-mail-owner-home
     mkdir -m 0700 -- "$mail_ai_home" || return 1
     mail_ai_owner_home_created=yes
     mail_ai_owner_home_identity=$(stat -c '%d:%i' -- "$mail_ai_home") || return 1

@@ -159,8 +159,7 @@ agent_cooperative_browser_provision() {
 }
 
 agent_cooperative_mail_prepare() {
-    PHASE=agent-cooperative-mail-owner
-    mail_ai_owner_prepare || fail COOPERATIVE_MAIL_OWNER_SETUP_FAILED
+    PHASE=agent-cooperative-mail-owner-signer
     mail_ai_as_owner sh -ec 'umask 077; set -C; head -c 48 /dev/urandom | base64 >"$1"' \
         sh "$mail_ai_home/passphrase" || fail COOPERATIVE_MAIL_OWNER_SIGNER_FAILED
     mail_ai_as_owner "$binary_directory/volparossa" init --identity "$mail_ai_home/identity.key" \

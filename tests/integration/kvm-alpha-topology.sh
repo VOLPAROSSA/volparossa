@@ -3410,6 +3410,7 @@ binary_directory=$WORK/bin
 mpquic_binary=$WORK/bin/volparossa-mpquic
 
 [ "$scenario" != agent-artifact ] || agent_artifact_prepare
+[ "$agent_cooperative_mail" != yes ] || mail_ai_owner_prepare || fail COOPERATIVE_MAIL_OWNER_SETUP_FAILED
 [ "$scenario" != agent-jobs ] || agent_jobs_prepare
 
 # BEGIN browser-filter namespace-parent preflight
