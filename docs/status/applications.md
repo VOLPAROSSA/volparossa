@@ -31,10 +31,20 @@ in the isolated owner's X11 session and loaded the matching paired add-on.
 · [Mail native first launch](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47137872446/attempts/1)
 
 The separate KVM lifecycle at `0e79f937` installed and removed two dependency
-fixtures while preserving the running Core agent and its identity. Attachment
-of each packaged app to the live service and an authorized release each need
-separate evidence.
+fixtures while preserving the running Core agent and its identity.
 [Core KVM lifecycle](https://github.com/VOLPAROSSA/volparossa/actions/runs/47119808989/attempts/1)
+
+The Mail attachment trial at Core `8e66d8ac` installed Mail `0.1.7-1` against
+the running packaged Core without using the bundled Core packages. An ordinary
+user was denied until explicitly added to the operator group. Mail then wrote
+its owner-private configuration for the live control socket. Removing Mail
+kept the same Core process, socket and identity. The guest package phase exited
+with status zero, and Mail `0.1.7-2` ships the same Core setup and socket
+adapter bytes. The subsequent topology stopped at
+`A08_MPQUIC_ROUTE_DISCONNECT_FAILED`, and the workflow retained the successful
+package receipt with the failed topology report. The remaining app checkpoints
+include live Cloud storage and authorized release distribution.
+[Package and topology receipts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47135816800/attempts/1)
 
 ## Mail Linux and public AI
 
