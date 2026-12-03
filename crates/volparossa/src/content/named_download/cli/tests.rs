@@ -7,9 +7,9 @@ use volparossa_content::{
     transfer::{TransferLimits, serve_peer},
 };
 use volparossa_local_control::{
-    CONTROL_PROTOCOL_VERSION, ContentReceipt, ControlResponse, ControlResult,
-    NamedContentTransferReady, control_request::Operation, control_response::Payload, read_request,
-    write_response,
+    CONTROL_PROTOCOL_VERSION, ContentFetchCacheMode, ContentReceipt, ControlResponse,
+    ControlResult, NamedContentTransferReady, control_request::Operation,
+    control_response::Payload, read_request, write_response,
 };
 
 use super::*;
@@ -179,7 +179,14 @@ impl Fixture {
         assert_eq!(query.expected_content_type.as_deref(), Some(bounds.0));
         assert_eq!(query.max_object_bytes, Some(bounds.1));
         assert!(!query.prefer_cached && !query.cache_only);
-        assert_eq!(query.ephemeral_cache, ephemeral);
+        assert_eq!(
+            ContentFetchCacheMode::try_from(query.cache_mode).unwrap(),
+            if ephemeral {
+                ContentFetchCacheMode::Ephemeral
+            } else {
+                ContentFetchCacheMode::CallerPath
+            }
+        );
         if ephemeral {
             assert!(query.cache.is_empty());
         }

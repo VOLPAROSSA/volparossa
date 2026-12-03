@@ -26,11 +26,11 @@ mod private_storage_outcome;
 mod provider_activity;
 mod quote;
 pub use content::{
-    ContentCacheLimits, ContentExportRequest, ContentFetchNameRequest, ContentFetchRequest,
-    ContentImportRequest, ContentLocalFetchNameRequest, ContentPolicyApplyRequest,
-    ContentPolicyOutcome, ContentPolicyReceipt, ContentReceipt, ContentReplicationConfig,
-    ContentServeRequest, ContentTransferReady, HttpsContentFetchRequest, HttpsContentTransferReady,
-    HttpsSourceStrategy, NamedContentTransferReady,
+    ContentCacheLimits, ContentExportRequest, ContentFetchCacheMode, ContentFetchNameRequest,
+    ContentFetchRequest, ContentImportRequest, ContentLocalFetchNameRequest,
+    ContentPolicyApplyRequest, ContentPolicyOutcome, ContentPolicyReceipt, ContentReceipt,
+    ContentReplicationConfig, ContentServeRequest, ContentTransferReady, HttpsContentFetchRequest,
+    HttpsContentTransferReady, HttpsSourceStrategy, NamedContentTransferReady,
 };
 pub use custody::{
     ContentCustodyDiscoverRequest, ContentCustodyDiscovered, ContentCustodyProvider,

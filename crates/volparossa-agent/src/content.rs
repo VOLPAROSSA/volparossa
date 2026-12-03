@@ -68,8 +68,8 @@ use volparossa_content::{
 use volparossa_core::CONTRIBUTION_SOCKET_PRIORITY;
 use volparossa_identity::Identity;
 use volparossa_local_control::{
-    ContentCacheLimits, ContentFetchNameRequest, ContentFetchRequest, ContentReceipt,
-    ContentServeRequest, HttpsContentFetchRequest, MAX_PROVIDER_SESSIONS,
+    ContentCacheLimits, ContentFetchCacheMode, ContentFetchNameRequest, ContentFetchRequest,
+    ContentReceipt, ContentServeRequest, HttpsContentFetchRequest, MAX_PROVIDER_SESSIONS,
 };
 use zeroize::Zeroizing;
 
@@ -794,7 +794,8 @@ impl ContentRuntime {
         request_id: &[u8],
         ready_sent: &mut bool,
     ) -> Result<(), ContentError> {
-        let allow_replication = !request.cache_only && !request.ephemeral_cache;
+        let allow_replication =
+            !request.cache_only && request.cache_mode == ContentFetchCacheMode::CallerPath as i32;
         let foreground = self.foreground.enter();
         let result = timeout(OPERATION_TIMEOUT, async {
             // A concurrent follower refresh cannot reject a selected source download

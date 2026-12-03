@@ -8,8 +8,9 @@ use volparossa_content::provider::named::{NameQuery, NameResolution, lookup_publ
 use volparossa_content::transfer::{TransferLimits, serve_peer};
 use volparossa_content::{CacheLimits, ChunkStore, SignedManifest, VerifiedManifest};
 use volparossa_local_control::{
-    CONTROL_PROTOCOL_VERSION, ContentFetchNameRequest, ContentReceipt, ControlResponse,
-    ControlResult, NamedContentTransferReady, control_response::Payload, write_response,
+    CONTROL_PROTOCOL_VERSION, ContentFetchCacheMode, ContentFetchNameRequest, ContentReceipt,
+    ControlResponse, ControlResult, NamedContentTransferReady, control_response::Payload,
+    write_response,
 };
 use volparossa_policy::VerifiedManifest as VerifiedPolicy;
 
@@ -433,7 +434,7 @@ pub(super) async fn download(
     ready_sent: &mut bool,
 ) -> Result<(), ContentError> {
     let requested_cache_only = request.cache_only;
-    let allow_contribution = !request.ephemeral_cache;
+    let allow_contribution = request.cache_mode == ContentFetchCacheMode::CallerPath as i32;
     let _request_cache = request_local_cache(&mut request)?;
     let PreparedDownload {
         selected,
@@ -557,7 +558,7 @@ mod tests {
             }),
             expected_content_type: Some("application/octet-stream".into()),
             max_object_bytes: Some(4096),
-            ephemeral_cache: true,
+            cache_mode: ContentFetchCacheMode::Ephemeral as i32,
             ..ContentFetchNameRequest::default()
         }
     }

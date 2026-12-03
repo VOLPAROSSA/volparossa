@@ -252,6 +252,16 @@ pub struct ContentServeRequest {
     pub name_lookup: bool,
 }
 
+/// Storage lifetime selected explicitly for a native named-content request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, prost::Enumeration)]
+#[repr(i32)]
+pub enum ContentFetchCacheMode {
+    /// Use the caller's owned cache path, including when this field is omitted.
+    CallerPath = 0,
+    /// Use bounded private agent storage only until the local transfer ends.
+    Ephemeral = 1,
+}
+
 /// Resolve a native publisher-local name and deliver verified bytes on this same local socket.
 /// A cache-local revision floor prevents silent rollback; no global latest-version claim.
 #[derive(Clone, PartialEq, Message)]
@@ -291,9 +301,9 @@ pub struct ContentFetchNameRequest {
     /// same publisher/name normally. Not a globally latest-version observation.
     #[prost(bool, tag = "11")]
     pub prefer_cached: bool,
-    /// Explicit bounded request-local agent cache, removed after delivery or cancellation.
-    #[prost(bool, tag = "12")]
-    pub ephemeral_cache: bool,
+    /// Explicit cache lifetime; unknown values are rejected before selecting storage.
+    #[prost(enumeration = "ContentFetchCacheMode", tag = "12")]
+    pub cache_mode: i32,
 }
 
 impl ContentFetchNameRequest {
@@ -328,12 +338,16 @@ impl ContentFetchNameRequest {
     /// Return the bounded cache budget only for explicit request-local storage.
     ///
     /// # Errors
-    /// Rejects retained-cache modes, caller paths or missing consumer bounds.
+    /// Rejects unknown modes, retained-cache flags, caller paths or missing consumer bounds.
     pub fn ephemeral_cache_limits(
         &self,
     ) -> Result<Option<ContentCacheLimits>, ControlProtocolError> {
-        if !self.ephemeral_cache {
-            return Ok(None);
+        match ContentFetchCacheMode::try_from(self.cache_mode) {
+            Ok(ContentFetchCacheMode::CallerPath) => return Ok(None),
+            Ok(ContentFetchCacheMode::Ephemeral) => {}
+            Err(_) => {
+                return Err(ControlProtocolError::Invalid("invalid named cache mode"));
+            }
         }
         let valid_type = self.expected_content_type.as_ref().is_some_and(|value| {
             !value.is_empty()
@@ -996,7 +1010,7 @@ mod tests {
             }),
             expected_content_type: Some("application/vnd.volparossa.mail-tuf+zip".into()),
             max_object_bytes: Some(18 * 1024 * 1024),
-            ephemeral_cache: true,
+            cache_mode: ContentFetchCacheMode::Ephemeral as i32,
             ..ContentFetchNameRequest::default()
         };
         assert!(request.validate().is_ok());
@@ -1005,21 +1019,29 @@ mod tests {
             ContentFetchNameRequest::decode(encoded.as_slice()).unwrap(),
             request
         );
+        let mut old_wire = ContentFetchNameRequest {
+            cache_mode: ContentFetchCacheMode::CallerPath as i32,
+            ..request.clone()
+        }
+        .encode_to_vec();
+        old_wire.extend([0x60, 1]);
+        assert_eq!(encoded, old_wire);
         let legacy = ContentFetchNameRequest {
             cache: "/owned/cache".into(),
-            ephemeral_cache: false,
+            cache_mode: ContentFetchCacheMode::CallerPath as i32,
             ..request.clone()
         };
         assert!(legacy.validate().is_ok());
         let old_encoded = legacy.encode_to_vec();
-        assert!(
-            !ContentFetchNameRequest::decode(old_encoded.as_slice())
+        assert_eq!(
+            ContentFetchNameRequest::decode(old_encoded.as_slice())
                 .unwrap()
-                .ephemeral_cache
+                .cache_mode,
+            ContentFetchCacheMode::CallerPath as i32
         );
         for invalid in [
             ContentFetchNameRequest {
-                ephemeral_cache: false,
+                cache_mode: ContentFetchCacheMode::CallerPath as i32,
                 ..request.clone()
             },
             ContentFetchNameRequest {
@@ -1074,6 +1096,36 @@ mod tests {
             },
         ] {
             assert!(invalid.validate().is_err(), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn named_cache_mode_rejects_unknown_wire_values() {
+        for cache_mode in [-1, 2, i32::MAX] {
+            let named = ContentFetchNameRequest {
+                publisher_key: vec![2; 32],
+                name: "update-feed".into(),
+                cache: "/owned/cache".into(),
+                cache_mode,
+                ..ContentFetchNameRequest::default()
+            };
+            assert!(matches!(
+                named.ephemeral_cache_limits(),
+                Err(ControlProtocolError::Invalid("invalid named cache mode"))
+            ));
+            let request = ControlRequest {
+                protocol_version: CONTROL_PROTOCOL_VERSION,
+                request_id: vec![3; 16],
+                operation: Some(Operation::ContentFetchName(named)),
+            };
+            assert!(matches!(
+                encode_request(&request),
+                Err(ControlProtocolError::Invalid("invalid named cache mode"))
+            ));
+            assert!(matches!(
+                decode_request(&request.encode_to_vec()),
+                Err(ControlProtocolError::Invalid("invalid named cache mode"))
+            ));
         }
     }
 
