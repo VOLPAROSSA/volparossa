@@ -538,6 +538,7 @@ assert scenario_selector == (
     "VOLPAROSSA_ALPHA_SCENARIO: ${{ inputs.scenario == 'transaction-abci-bank' && 'transaction-abci' || "
     "inputs.scenario == 'cloud-private-upload-resume' && 'cloud-private-upload' || "
     "inputs.scenario == 'content-provider-map' && 'content-provider' || "
+    "inputs.scenario == 'content-custody-mail-update' && 'content-custody' || "
     "inputs.scenario == 'browser-native-source' && 'browser-network' || inputs.scenario || 'datapath' }}")
 topology_job = workflow.split('\n  alpha-topology:\n', 1)[1]
 # Capacity measurement and Immich each own a separate job on the public runner.

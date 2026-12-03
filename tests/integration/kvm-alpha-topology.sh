@@ -1190,6 +1190,12 @@ if [ "$scenario" = content-custody ] || [ "$scenario" = agent-artifact ] || [ "$
         command -v "$custody_tool" >/dev/null 2>&1 || exit 69
     done
 fi
+if [ "${MAIL_UPDATE_CUSTODY:-no}" = yes ]; then
+    [ "$scenario" = content-custody ] || exit 64
+    [ -f "$source_directory/tests/integration/mail-update-peer-trial.py" ] \
+        && [ ! -L "$source_directory/tests/integration/mail-update-peer-trial.py" ] || exit 69
+    [ "$(stat -Lc '%u:%a' /var/tmp/volparossa-mail-update-runtime)" = "0:555" ] || exit 69
+fi
 if [ "$private_storage_peer" = yes ]; then
     for storage_fixture in private-storage-peer-smoke.sh private-storage-peer-smoke.py; do
         [ -f "$source_directory/tests/integration/$storage_fixture" ] \
@@ -3163,6 +3169,10 @@ if [ "$scenario" = content-custody ] || [ "$scenario" = agent-artifact ] || [ "$
         content-provider-smoke.py content-provider-https-smoke.py content-network-smoke.py; do
         install -o root -g root -m 0555 "$source_directory/tests/integration/$custody_script" "$WORK/bin/$custody_script"
     done
+fi
+if [ "${MAIL_UPDATE_CUSTODY:-no}" = yes ]; then
+    install -o root -g root -m 0555 "$source_directory/tests/integration/mail-update-peer-trial.py" \
+        "$WORK/bin/mail-update-peer-trial.py"
 fi
 if [ "$private_storage_peer" = yes ]; then
     install -o root -g root -m 0555 "$source_directory/tests/integration/private-storage-peer-smoke.py" \
@@ -6598,6 +6608,8 @@ start_privacy_observers() {
             [ "$scenario" = content-custody ] || [ "$scenario" = agent-artifact ] || [ "$scenario" = agent-jobs ] || return 1 ;;
         content-custody-initial-privacy|content-custody-replacement-privacy)
             [ "$scenario" = content-custody ] || return 1 ;;
+        content-custody-mail-update-privacy)
+            [ "$scenario" = content-custody ] && [ "${MAIL_UPDATE_CUSTODY:-no}" = yes ] || return 1 ;;
         content-custody-executor-discovery-privacy)
             [ "$scenario" = agent-jobs ] \
                 && { [ "$agent_public_document" = yes ] || [ "$agent_cooperative_code_proposal" = yes ]; } \

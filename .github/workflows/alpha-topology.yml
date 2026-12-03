@@ -34,6 +34,7 @@ on:
           - content-provider-map
           - protected-quote
           - content-custody
+          - content-custody-mail-update
           - private-storage-peer
           - private-storage-replicas
           - signal-backup
@@ -105,7 +106,7 @@ defaults:
     shell: bash
 
 env:
-  VOLPAROSSA_ALPHA_SCENARIO: ${{ inputs.scenario == 'transaction-abci-bank' && 'transaction-abci' || inputs.scenario == 'cloud-private-upload-resume' && 'cloud-private-upload' || inputs.scenario == 'content-provider-map' && 'content-provider' || inputs.scenario == 'browser-native-source' && 'browser-network' || inputs.scenario || 'datapath' }}
+  VOLPAROSSA_ALPHA_SCENARIO: ${{ inputs.scenario == 'transaction-abci-bank' && 'transaction-abci' || inputs.scenario == 'cloud-private-upload-resume' && 'cloud-private-upload' || inputs.scenario == 'content-provider-map' && 'content-provider' || inputs.scenario == 'content-custody-mail-update' && 'content-custody' || inputs.scenario == 'browser-native-source' && 'browser-network' || inputs.scenario || 'datapath' }}
   VOLPAROSSA_CLOUD_UPLOAD_PROFILE: ${{ inputs.scenario == 'cloud-private-upload-resume' && 'retained-owner' || 'ordinary' }}
   VOLPAROSSA_NATIVE_BROWSER_SOURCE: ${{ inputs.scenario == 'browser-native-source' && 'true' || 'false' }}
 
@@ -392,6 +393,43 @@ jobs:
           python3 -B tests/integration/test-reciprocity-private-dns-capture.py
           python3 -B tests/packaging/test-private-dns-package-proof.py
 
+      - name: Read the exact Mail updater source revision
+        if: inputs.scenario == 'content-custody-mail-update'
+        id: mail_update_pin
+        run: |
+          revision=$(python3 -I -B tests/integration/mail-update-runtime.py revision)
+          [[ $revision =~ ^[0-9a-f]{40}$ ]]
+          printf 'revision=%s\n' "$revision" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: inputs.scenario == 'content-custody-mail-update'
+        with:
+          repository: VOLPAROSSA/volparossa-mail
+          ref: ${{ steps.mail_update_pin.outputs.revision }}
+          path: target/mail-update-peer-source
+          sparse-checkout: |
+            scripts/mail_update.py
+            tests/update/requirements.txt
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: inputs.scenario == 'content-custody-mail-update'
+        with:
+          python-version: '3.12.14'
+
+      - name: Prepare the bounded Mail updater runtime for Debian 13
+        if: inputs.scenario == 'content-custody-mail-update'
+        id: mail_update_runtime
+        run: |
+          set -euo pipefail
+          receipt=$(python3 -I -B tests/integration/mail-update-runtime.py pack \
+            "$GITHUB_WORKSPACE/target/mail-update-peer-source" "$RUNNER_TEMP/mail-update-runtime.tar")
+          script_sha256=$(jq -er '.mail_source_sha256 | select(test("^[0-9a-f]{64}$"))' <<<"$receipt")
+          archive_sha256=$(jq -er '.archive_sha256 | select(test("^[0-9a-f]{64}$"))' <<<"$receipt")
+          printf 'script_sha256=%s\n' "$script_sha256" >>"$GITHUB_OUTPUT"
+          printf 'archive_sha256=%s\n' "$archive_sha256" >>"$GITHUB_OUTPUT"
+
       - name: Prepare the signed Ubuntu archive
         id: ubuntu_archive
         uses: VOLPAROSSA/.github/actions/ubuntu-archive@0b26926c9893b01713aded0d331efb1333ddf0c0
@@ -575,6 +613,8 @@ jobs:
           BANK_REQUESTED: ${{ inputs.scenario == 'transaction-abci-bank' }}
           BANK_AUTHORIZER_SHA256: ${{ steps.bank.outputs.sha256 }}
           MAP_TRAFFIC: ${{ inputs.scenario == 'content-provider-map' }}
+          MAIL_UPDATE_REQUESTED: ${{ inputs.scenario == 'content-custody-mail-update' }}
+          MAIL_UPDATE_ARCHIVE_SHA256: ${{ steps.mail_update_runtime.outputs.archive_sha256 }}
         run: |
           set -euo pipefail
           runner_uid=$(id -u)
@@ -584,6 +624,10 @@ jobs:
           mail_args=()
           if [[ $VOLPAROSSA_ALPHA_SCENARIO == paired-mail || $VOLPAROSSA_ALPHA_SCENARIO == paired-mail-peers ]]; then
             mail_args=(--paired-mail-bundle "$RUNNER_TEMP/paired-mail-transfer.tar")
+          fi
+          if [[ $MAIL_UPDATE_REQUESTED == true ]]; then
+            mail_args=(--mail-update-runtime "$RUNNER_TEMP/mail-update-runtime.tar"
+              --mail-update-runtime-sha256 "$MAIL_UPDATE_ARCHIVE_SHA256")
           fi
           package_args=()
           native_args=()
@@ -1516,6 +1560,18 @@ jobs:
             "$(jq -r '.host_state.before_sha256' "$report")"
           test "$(sha256sum "$VOLPAROSSA_ALPHA_OUTPUT/host-state-after.json" | cut -d" " -f1)" = \
             "$(jq -r '.host_state.after_sha256' "$report")"
+
+      - name: Verify the exact Mail updater and both peer-backed decisions
+        if: inputs.scenario == 'content-custody-mail-update'
+        env:
+          MAIL_REVISION: ${{ steps.mail_update_pin.outputs.revision }}
+          MAIL_SCRIPT_SHA256: ${{ steps.mail_update_runtime.outputs.script_sha256 }}
+        run: |
+          set -euo pipefail
+          report="$VOLPAROSSA_ALPHA_OUTPUT/content-custody-mail-update.json"
+          jq -e --arg sha "$MAIL_SCRIPT_SHA256" '.mail_script_sha256 == $sha' "$report"
+          python3 -I -B tests/integration/mail-update-peer-trial.py verify-host \
+            "$report" "$VOLPAROSSA_ALPHA_OUTPUT/content-custody-smoke.json" "$GITHUB_SHA" "$MAIL_REVISION"
 
       - name: Require source-bound public user tasks and retained-result resume
         if: always() && env.VOLPAROSSA_ALPHA_SCENARIO == 'agent-public-task'

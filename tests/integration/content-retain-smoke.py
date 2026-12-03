@@ -344,6 +344,11 @@ def validate_evidence(evidence):
                               ("fetch", {keys[n] for n in NODES if peers[n] in fetch["provider_peer_ids"]})):
         validate_path(evidence["phases"][name], peers, layout,
                       [n for n in NODES if keys[n] in holder_keys], name)
+    if "mail-update" in evidence["phases"]:
+        phase = evidence["phases"]["mail-update"]
+        holder = evidence["replacement"]["state"]["confirmed_holders"][0]
+        validate_path(phase, peers, layout, [n for n in NODES if keys[n] == holder], "mail-update")
+        require(phase["gates"]["exit_mptcp_tls_completed"] >= 2, "Mail update protected flow count is incomplete")
     control = next(n for n in C["ROLES"][1:4] if peers[n] == layout["control_relay_peer_id"])
     addresses = C["SHARED"]["PUBLIC_IPS"]
     require(set(evidence["control_routes"]) == set(NODES), "three actual control route pairs missing")
@@ -379,10 +384,13 @@ def build_evidence(work):
                     fetch_started_unix_ms=read(work / "content-custody-fetch-start.json")["unix_ms"])
     evidence["providers"] = {node: {label: read(work / f"content-custody-{node}-{label}.json")
                                     for label in ("empty", "stop")} for node in NODES}
+    phase_names = ["initial", "replacement", "fetch"]
+    if (work / "content-custody-mail-update.json").is_file():
+        phase_names.append("mail-update")
     evidence["phases"] = {name: dict(selected_route=read(work / f"content-custody-{name}-live-selection.json"),
         privacy={role: read(work / f"content-custody-{name}-privacy-{role}.json") for role in C["ROLES"]},
         control_privacy=read(work / f"content-provider-adaptive-custody-{name}-control.json"),
-        gates=read(work / f"content-custody-{name}-gates.json")) for name in ("initial", "replacement", "fetch")}
+        gates=read(work / f"content-custody-{name}-gates.json")) for name in phase_names}
     evidence["control_routes"] = {node: {direction: json.loads(
         (work / f"content-provider-adaptive-control-{node}-{direction}.json").read_bytes())
         for direction in ("out", "back")} for node in NODES}
