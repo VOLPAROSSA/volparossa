@@ -93,9 +93,10 @@ impl Open {
             publisher_key: self.publisher_key,
             name: self.name.clone(),
             min_revision: self.min_revision,
-            cache: self.cache.clone(),
+            cache: Some(self.cache.clone()),
             reuse_cache: self.reuse_cache,
             cache_only: self.cache_only,
+            ephemeral_cache: false,
             local_output: private_output,
             limits: Limits {
                 quota_bytes: self.limits.quota_bytes,

@@ -291,6 +291,9 @@ pub struct ContentFetchNameRequest {
     /// same publisher/name normally. Not a globally latest-version observation.
     #[prost(bool, tag = "11")]
     pub prefer_cached: bool,
+    /// Explicit bounded request-local agent cache, removed after delivery or cancellation.
+    #[prost(bool, tag = "12")]
+    pub ephemeral_cache: bool,
 }
 
 impl ContentFetchNameRequest {
@@ -316,8 +319,47 @@ impl ContentFetchNameRequest {
         {
             return Err(ControlProtocolError::Invalid("invalid native name request"));
         }
-        validate_path(&self.cache)?;
+        if self.ephemeral_cache_limits()?.is_none() {
+            validate_path(&self.cache)?;
+        }
         validate_limits(self.limits)
+    }
+
+    /// Return the bounded cache budget only for explicit request-local storage.
+    ///
+    /// # Errors
+    /// Rejects retained-cache modes, caller paths or missing consumer bounds.
+    pub fn ephemeral_cache_limits(
+        &self,
+    ) -> Result<Option<ContentCacheLimits>, ControlProtocolError> {
+        if !self.ephemeral_cache {
+            return Ok(None);
+        }
+        let valid_type = self.expected_content_type.as_ref().is_some_and(|value| {
+            !value.is_empty()
+                && value.len() <= 128
+                && value.bytes().all(|byte| byte.is_ascii_graphic())
+        });
+        let cache = self.limits.filter(|value| {
+            value.quota_bytes > 0
+                && value.quota_bytes <= 18 * 1024 * 1024
+                && (1..=4096).contains(&value.max_entries)
+                && self
+                    .max_object_bytes
+                    .is_some_and(|maximum| maximum > 0 && maximum <= value.quota_bytes)
+        });
+        if !self.cache.is_empty()
+            || self.reuse_cache
+            || self.cache_only
+            || self.prefer_cached
+            || !valid_type
+            || cache.is_none()
+        {
+            return Err(ControlProtocolError::Invalid(
+                "invalid ephemeral named cache request",
+            ));
+        }
+        Ok(cache)
     }
 }
 
@@ -939,6 +981,100 @@ mod tests {
         request.expected_manifest_id = None;
         request.expected_content_type = Some("text/plain\nother".into());
         assert!(request.validate().is_err());
+    }
+
+    #[test]
+    fn ephemeral_named_cache_is_explicit_bounded_and_preserves_legacy_wire() {
+        let request = ContentFetchNameRequest {
+            publisher_key: vec![2; 32],
+            name: "update-feed".into(),
+            min_revision: Some(1),
+            limits: Some(ContentCacheLimits {
+                quota_bytes: 18 * 1024 * 1024,
+                max_entries: 4096,
+                min_free_bytes: 64 * 1024 * 1024,
+            }),
+            expected_content_type: Some("application/vnd.volparossa.mail-tuf+zip".into()),
+            max_object_bytes: Some(18 * 1024 * 1024),
+            ephemeral_cache: true,
+            ..ContentFetchNameRequest::default()
+        };
+        assert!(request.validate().is_ok());
+        let encoded = request.encode_to_vec();
+        assert_eq!(
+            ContentFetchNameRequest::decode(encoded.as_slice()).unwrap(),
+            request
+        );
+        let legacy = ContentFetchNameRequest {
+            cache: "/owned/cache".into(),
+            ephemeral_cache: false,
+            ..request.clone()
+        };
+        assert!(legacy.validate().is_ok());
+        let old_encoded = legacy.encode_to_vec();
+        assert!(
+            !ContentFetchNameRequest::decode(old_encoded.as_slice())
+                .unwrap()
+                .ephemeral_cache
+        );
+        for invalid in [
+            ContentFetchNameRequest {
+                ephemeral_cache: false,
+                ..request.clone()
+            },
+            ContentFetchNameRequest {
+                cache: "/caller/cache".into(),
+                ..request.clone()
+            },
+            ContentFetchNameRequest {
+                reuse_cache: true,
+                ..request.clone()
+            },
+            ContentFetchNameRequest {
+                reuse_cache: true,
+                cache_only: true,
+                ..request.clone()
+            },
+            ContentFetchNameRequest {
+                prefer_cached: true,
+                ..request.clone()
+            },
+            ContentFetchNameRequest {
+                expected_content_type: None,
+                ..request.clone()
+            },
+            ContentFetchNameRequest {
+                max_object_bytes: None,
+                ..request.clone()
+            },
+            ContentFetchNameRequest {
+                limits: None,
+                ..request.clone()
+            },
+            ContentFetchNameRequest {
+                limits: Some(ContentCacheLimits {
+                    quota_bytes: 18 * 1024 * 1024 + 1,
+                    ..request.limits.unwrap()
+                }),
+                ..request.clone()
+            },
+            ContentFetchNameRequest {
+                limits: Some(ContentCacheLimits {
+                    max_entries: 4097,
+                    ..request.limits.unwrap()
+                }),
+                ..request.clone()
+            },
+            ContentFetchNameRequest {
+                limits: Some(ContentCacheLimits {
+                    quota_bytes: 1024,
+                    ..request.limits.unwrap()
+                }),
+                ..request.clone()
+            },
+        ] {
+            assert!(invalid.validate().is_err(), "{invalid:?}");
+        }
     }
 
     #[test]

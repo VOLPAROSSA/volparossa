@@ -1192,8 +1192,17 @@ if [ "$scenario" = content-custody ] || [ "$scenario" = agent-artifact ] || [ "$
 fi
 if [ "${MAIL_UPDATE_CUSTODY:-no}" = yes ]; then
     [ "$scenario" = content-custody ] || exit 64
-    [ -f "$source_directory/tests/integration/mail-update-peer-trial.py" ] \
-        && [ ! -L "$source_directory/tests/integration/mail-update-peer-trial.py" ] || exit 69
+    case "${MAIL_UPDATE_PROFILE:-staging}" in
+        staging) mail_update_scripts=mail-update-peer-trial.py ;;
+        scheduled)
+            mail_update_scripts='mail-scheduled-peer.sh mail-scheduled-peer-fixture.py mail-scheduled-peer-source.py'
+            [ "$(stat -Lc '%u:%a' /var/tmp/volparossa-mail-scheduled-app)" = "0:555" ] || exit 69 ;;
+        *) exit 64 ;;
+    esac
+    for mail_update_script in $mail_update_scripts; do
+        [ -f "$source_directory/tests/integration/$mail_update_script" ] \
+            && [ ! -L "$source_directory/tests/integration/$mail_update_script" ] || exit 69
+    done
     [ "$(stat -Lc '%u:%a' /var/tmp/volparossa-mail-update-runtime)" = "0:555" ] || exit 69
 fi
 if [ "$private_storage_peer" = yes ]; then
@@ -3171,8 +3180,10 @@ if [ "$scenario" = content-custody ] || [ "$scenario" = agent-artifact ] || [ "$
     done
 fi
 if [ "${MAIL_UPDATE_CUSTODY:-no}" = yes ]; then
-    install -o root -g root -m 0555 "$source_directory/tests/integration/mail-update-peer-trial.py" \
-        "$WORK/bin/mail-update-peer-trial.py"
+    for mail_update_script in $mail_update_scripts; do
+        install -o root -g root -m 0555 "$source_directory/tests/integration/$mail_update_script" \
+            "$WORK/bin/$mail_update_script"
+    done
 fi
 if [ "$private_storage_peer" = yes ]; then
     install -o root -g root -m 0555 "$source_directory/tests/integration/private-storage-peer-smoke.py" \

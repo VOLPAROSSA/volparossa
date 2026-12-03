@@ -158,7 +158,11 @@ async fn download(
         publisher_key: args.publisher_key.to_bytes().to_vec(),
         name: args.name.clone(),
         min_revision: args.min_revision,
-        cache: absolute_path(&args.cache)?,
+        cache: match (args.cache.as_deref(), args.ephemeral_cache) {
+            (Some(cache), false) => absolute_path(cache)?,
+            (None, true) => String::new(),
+            _ => bail!("select either an owned named cache or explicit ephemeral storage"),
+        },
         limits: Some(args.limits.wire_limits()),
         reuse_cache: args.reuse_cache,
         cache_only: args.cache_only,
@@ -166,6 +170,7 @@ async fn download(
         max_object_bytes: requirement.map(|value| value.maximum_bytes),
         expected_manifest_id: requirement.and_then(|value| value.manifest_id.map(|id| id.to_vec())),
         prefer_cached,
+        ephemeral_cache: args.ephemeral_cache,
     };
     let (stream, request_id, response) =
         crate::control::begin_request(socket, Operation::ContentFetchName(request)).await?;

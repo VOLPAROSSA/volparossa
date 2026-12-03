@@ -794,7 +794,7 @@ impl ContentRuntime {
         request_id: &[u8],
         ready_sent: &mut bool,
     ) -> Result<(), ContentError> {
-        let allow_replication = !request.cache_only;
+        let allow_replication = !request.cache_only && !request.ephemeral_cache;
         let foreground = self.foreground.enter();
         let result = timeout(OPERATION_TIMEOUT, async {
             // A concurrent follower refresh cannot reject a selected source download

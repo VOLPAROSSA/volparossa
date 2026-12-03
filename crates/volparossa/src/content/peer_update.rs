@@ -311,9 +311,10 @@ fn query(
         publisher_key,
         name: name.into(),
         min_revision,
-        cache: args.cache.clone(),
+        cache: Some(args.cache.clone()),
         reuse_cache: true,
         cache_only: false,
+        ephemeral_cache: false,
         local_output: parent.join("unused-peer-update-output"),
         limits: args.limits.clone(),
     }

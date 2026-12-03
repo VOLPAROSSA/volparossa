@@ -32,9 +32,10 @@ pub(crate) async fn fetch(args: &Selection, socket: &Path, parent: &Path) -> Res
         publisher_key: args.publisher,
         name: args.name.clone(),
         min_revision: None,
-        cache: args.cache.clone(),
+        cache: Some(args.cache.clone()),
         reuse_cache: args.reuse_cache,
         cache_only: false,
+        ephemeral_cache: false,
         local_output: parent.join("unused-output"),
         limits: args.limits.clone(),
     };

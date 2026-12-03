@@ -51,6 +51,9 @@ pub(crate) async fn run(options: &Options, socket: &Path) -> Result<()> {
     .await?;
     let mut report = download.report();
     report["cache"] = serde_json::to_value(&args.cache)?;
+    if args.ephemeral_cache {
+        report["ephemeral_cache"] = true.into();
+    }
     report["local_output"] = serde_json::to_value(&args.local_output)?;
     download.check_live()?;
     download

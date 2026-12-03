@@ -17,6 +17,8 @@ package_path=
 paired_mail_bundle=
 mail_update_runtime=
 mail_update_runtime_sha256=
+mail_scheduled_app=
+mail_scheduled_app_sha256=
 native_runtime_path=
 host_tools_directory=
 output_directory=
@@ -78,6 +80,7 @@ usage() {
         '         --expected-commit SHA [--scenario alpha|datapath|reciprocity|reciprocity-private-dns|local-link|mixed-link|mpquic-growth|mptcp-growth|mptcp-refill|sharing|download-sharing|wifi-mesh|transaction-abci|wifi-link|uplink-link|crash-recovery|content|content-message|content-https|content-provider|protected-quote|private-storage-peer|private-storage-replicas|signal-backup|signal-backup-fragments|signal-mailbox|private-storage-handoff|private-storage-fragments|private-storage-maintenance|image-snapshot|cloud-private-file|cloud-private-upload|content-custody|content-repair|content-replication|content-mailbox|paired-mail|paired-mail-peers|dns-cache|agent-training|agent-owner-priority|agent-owner-cancel|speech-recognition|agent-private-task|agent-private-code|agent-private-conversation|agent-native-coding|agent-native-editor|agent-private-browser|browser-network|agent-reasoning|agent-artifact|agent-train-cycle|agent-train-loop|agent-artifact-quarantine|agent-jobs|agent-jobs-loss|agent-jobs-follow|agent-jobs-peer-recovery|agent-jobs-ready-queue|agent-jobs-package-queue|agent-public-task|agent-public-document|agent-cooperative-browser|agent-cooperative-browser-discovered|agent-cooperative-mail|agent-cooperative-code|agent-cooperative-code-proposal|agent-public-collection|agent-public-network-sources|agent-task-graph|agent-ready-dag|agent-model-planning|agent-model-task-graph|agent-successor-serving|agent-active-recovery|agent-adapter-aggregation|agent-autonomous-aggregation|agent-policy-assessment]' \
         '       paired-mail and paired-mail-peers also require --paired-mail-bundle PATH for its source-bound native Mail runtime.' \
         '       content-custody accepts --mail-update-runtime PATH --mail-update-runtime-sha256 SHA256 for the bound Mail trial.' \
+        '       Add --mail-scheduled-app PATH --mail-scheduled-app-sha256 SHA256 for the user-timer trial.' \
         '       --package is required only for alpha; --mpquic is unnecessary for standalone Wi-Fi/model/private-browser/transaction-TEST proofs.' \
         '       agent-cooperative-code also requires --code-bundle DIRECTORY --code-manifest-sha256 SHA256.' \
         '       --native-runtime PATH is required for agent-native-coding or agent-native-editor (exact verified bundle).' \
@@ -707,6 +710,16 @@ while [ "$#" -gt 0 ]; do
             mail_update_runtime_sha256=$2
             shift
             ;;
+        --mail-scheduled-app)
+            if [ "$#" -lt 2 ] || [ -n "$mail_scheduled_app" ] || [ -z "$2" ]; then usage >&2; exit 64; fi
+            mail_scheduled_app=$2
+            shift
+            ;;
+        --mail-scheduled-app-sha256)
+            if [ "$#" -lt 2 ] || [ -n "$mail_scheduled_app_sha256" ] || [ -z "$2" ]; then usage >&2; exit 64; fi
+            mail_scheduled_app_sha256=$2
+            shift
+            ;;
         --package)
             [ "$#" -ge 2 ] || { usage >&2; exit 64; }
             package_path=$2
@@ -759,6 +772,11 @@ if [ -n "$mail_update_runtime$mail_update_runtime_sha256" ]; then
     [ "$mode" = execute ] && [ "$scenario" = content-custody ] || exit 64
     [ -n "$mail_update_runtime" ] && [ "${#mail_update_runtime_sha256}" -eq 64 ] || exit 64
     case $mail_update_runtime_sha256 in *[!0-9a-f]*) exit 64 ;; esac
+fi
+if [ -n "$mail_scheduled_app$mail_scheduled_app_sha256" ]; then
+    [ -n "$mail_update_runtime" ] && [ -n "$mail_scheduled_app" ] &&
+        [ "${#mail_scheduled_app_sha256}" -eq 64 ] || exit 64
+    case $mail_scheduled_app_sha256 in *[!0-9a-f]*) exit 64 ;; esac
 fi
 if [ "$mode" = preview ]; then
     [ "$scenario" = weather-decoder-abi ] || [ "$decoder_mode_set" = no ] || exit 64
@@ -957,6 +975,11 @@ if [ -n "$mail_update_runtime" ]; then
     case $mail_update_runtime in /*) ;; *) exit 64 ;; esac
     [ -f "$mail_update_runtime" ] && [ "$(readlink -f -- "$mail_update_runtime")" = "$mail_update_runtime" ] || exit 64
     [ "$(stat -Lc '%s' "$mail_update_runtime")" -gt 0 ] && [ "$(stat -Lc '%s' "$mail_update_runtime")" -le 33554432 ] || exit 64
+fi
+if [ -n "$mail_scheduled_app" ]; then
+    case $mail_scheduled_app in /*) ;; *) exit 64 ;; esac
+    [ -f "$mail_scheduled_app" ] && [ "$(readlink -f -- "$mail_scheduled_app")" = "$mail_scheduled_app" ] || exit 64
+    [ "$(stat -Lc '%s' "$mail_scheduled_app")" -gt 0 ] && [ "$(stat -Lc '%s' "$mail_scheduled_app")" -le 167772160 ] || exit 64
 fi
 PACKAGE_SHA256=none
 if [ -n "$package_path" ]; then
@@ -1195,12 +1218,20 @@ git -C "$REPOSITORY" archive --format=tar --prefix=source/ "$expected_commit" \
 [ "$(stat -Lc '%s' "$SOURCE_ARCHIVE")" -le 536870912 ] || exit 69
 SOURCE_SHA256=$(sha256sum "$SOURCE_ARCHIVE" | awk '{ print $1 }')
 MAIL_UPDATE_ARCHIVE_SHA256=none
+MAIL_SCHEDULED_APP_SHA256=none
 if [ -n "$mail_update_runtime" ]; then
     MAIL_UPDATE_ARCHIVE=$RUN_DIRECTORY/mail-update-runtime.tar
     install -m 0600 "$mail_update_runtime" "$MAIL_UPDATE_ARCHIVE"
     [ "$(stat -Lc '%s' "$MAIL_UPDATE_ARCHIVE")" -le 33554432 ] || exit 64
     [ "$(sha256sum <"$MAIL_UPDATE_ARCHIVE" | cut -d' ' -f1)" = "$mail_update_runtime_sha256" ] || exit 64
     MAIL_UPDATE_ARCHIVE_SHA256=$mail_update_runtime_sha256
+fi
+if [ -n "$mail_scheduled_app" ]; then
+    MAIL_SCHEDULED_APP=$RUN_DIRECTORY/mail-scheduled-app.tar.gz
+    install -m 0600 "$mail_scheduled_app" "$MAIL_SCHEDULED_APP"
+    [ "$(stat -Lc '%s' "$MAIL_SCHEDULED_APP")" -le 167772160 ] || exit 64
+    [ "$(sha256sum <"$MAIL_SCHEDULED_APP" | cut -d' ' -f1)" = "$mail_scheduled_app_sha256" ] || exit 64
+    MAIL_SCHEDULED_APP_SHA256=$mail_scheduled_app_sha256
 fi
 BROWSER_FILTER_ARCHIVE=$RUN_DIRECTORY/browser-filter.tar
 BROWSER_FILTER_ARCHIVE_SHA256=none
@@ -1354,7 +1385,7 @@ SAFE_NAMES = {"runner.stdout", "runner.stderr", "guest-exit-status", "current-ph
               "uplink-link-smoke.json", "crash-recovery.json", "content-network-smoke.json", "content-message-smoke.json", "content-https-smoke.json", "content-provider-smoke.json", "content-replication-smoke.json", "content-mailbox-smoke.json", "dns-cache-smoke.json",
               "content-custody-smoke.json", "content-custody-evidence.json", "content-custody-git-recovery.json",
               "content-custody-readiness.json",
-              "content-custody-mail-update.json", "content-custody-mail-update-gates.json",
+              "content-custody-mail-update.json", "content-custody-mail-update-gates.json", "content-custody-mail-scheduled.json",
               "private-storage-peer-smoke.json", "private-storage-peer-evidence.json",
               "private-storage-replicas-smoke.json", "private-storage-replicas-evidence.json",
               "private-storage-handoff-smoke.json", "private-storage-handoff-evidence.json",
@@ -2297,6 +2328,8 @@ bank_sha256=
 code_archive_sha256=none
 code_manifest_sha256=none
 mail_update_archive_sha256=none
+mail_scheduled_app_sha256=none
+mail_update_profile=staging
 browser_filter_archive_sha256=none
 browser_filter_manifest_sha256=none
 weather_client_archive_sha256=none
@@ -2389,10 +2422,16 @@ case $scenario in
         fi
         ;;
     content-custody)
-        if [ "$#" -eq 6 ]; then
+        if [ "$#" -eq 6 ] || [ "$#" -eq 7 ]; then
             mail_update_archive_sha256=$6
             case $mail_update_archive_sha256 in ''|*[!0-9a-f]*) exit 64 ;; esac
             [ "${#mail_update_archive_sha256}" -eq 64 ] || exit 64
+            if [ "$#" -eq 7 ]; then
+                mail_scheduled_app_sha256=$7
+                case $mail_scheduled_app_sha256 in ''|*[!0-9a-f]*) exit 64 ;; esac
+                [ "${#mail_scheduled_app_sha256}" -eq 64 ] || exit 64
+                mail_update_profile=scheduled
+            fi
         else
             [ "$#" -eq 5 ] || exit 64
         fi
@@ -2706,8 +2745,15 @@ cd source
 if [ "$mail_update_archive_sha256" != none ]; then
     guest_phase mail-update-runtime
     sudo -n -- /usr/bin/python3 -I -B tests/integration/mail-update-runtime.py stage \
-        /home/vpci/mail-update-runtime.tar /var/tmp/volparossa-mail-update-runtime "$mail_update_archive_sha256"
+        /home/vpci/mail-update-runtime.tar /var/tmp/volparossa-mail-update-runtime "$mail_update_archive_sha256" --profile "$mail_update_profile"
     rm -- /home/vpci/mail-update-runtime.tar
+fi
+if [ "$mail_scheduled_app_sha256" != none ]; then
+    guest_phase mail-scheduled-app
+    sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends dbus-user-session python3-venv
+    sudo -n -- /usr/bin/python3 -I -B tests/integration/mail-scheduled-peer-app.py stage \
+        /home/vpci/mail-scheduled-app.tar.gz /var/tmp/volparossa-mail-scheduled-app "$mail_scheduled_app_sha256"
+    rm -- /home/vpci/mail-scheduled-app.tar.gz
 fi
 if [ "$scenario" = paired-mail ] || [ "$scenario" = paired-mail-peers ]; then
     guest_phase paired-mail-runtime
@@ -2953,8 +2999,13 @@ elif [ "$scenario" = cloud-private-file ]; then
     set -- CLOUD_SOURCE=/opt/volparossa-cloud CLOUD_NODE=/opt/volparossa-node/bin/node \
         CLOUD_REVISION=63bba5d1163a69e1ee6b4218c9e7462d941f22f7
 elif [ "$scenario" = content-custody ] && [ "${mail_update_archive_sha256:-none}" != none ]; then
-    mail_update_revision=$(python3 -I -B tests/integration/mail-update-runtime.py revision)
-    set -- MAIL_UPDATE_CUSTODY=yes MAIL_UPDATE_REVISION="$mail_update_revision"
+    if [ "${mail_update_profile:-staging}" = scheduled ]; then
+        mail_update_revision=$(python3 -I -B tests/integration/mail-update-runtime.py revision --profile scheduled)
+        set -- MAIL_UPDATE_CUSTODY=yes MAIL_UPDATE_REVISION="$mail_update_revision" MAIL_UPDATE_PROFILE=scheduled
+    else
+        mail_update_revision=$(python3 -I -B tests/integration/mail-update-runtime.py revision)
+        set -- MAIL_UPDATE_CUSTODY=yes MAIL_UPDATE_REVISION="$mail_update_revision"
+    fi
 fi
 set +e
 if [ "$scenario" = agent-cooperative-code ] || [ "$scenario" = agent-cooperative-code-proposal ]; then
@@ -2986,6 +3037,9 @@ topology_status=$?
 set -e
 if [ "$mail_update_archive_sha256" != none ]; then
     sudo -n rm -r -- /var/tmp/volparossa-mail-update-runtime
+fi
+if [ "$mail_scheduled_app_sha256" != none ]; then
+    sudo -n rm -r -- /var/tmp/volparossa-mail-scheduled-app
 fi
 guest_phase archive
 if [ "$scenario" = image-snapshot ]; then
@@ -3309,6 +3363,7 @@ done
 ssh_base sudo -n cloud-init status --wait >/dev/null
 scp_to "$SOURCE_ARCHIVE" /home/vpci/source.tar.gz
 if [ -n "$mail_update_runtime" ]; then scp_to "$MAIL_UPDATE_ARCHIVE" /home/vpci/mail-update-runtime.tar; fi
+if [ -n "$mail_scheduled_app" ]; then scp_to "$MAIL_SCHEDULED_APP" /home/vpci/mail-scheduled-app.tar.gz; fi
 if [ "$scenario" = paired-mail ] || [ "$scenario" = paired-mail-peers ]; then scp_to "$paired_mail_bundle" /home/vpci/paired-mail-transfer.tar; fi
 if [ -n "${studio_handoff:-}" ]; then
     ssh_base mkdir -m 0700 /home/vpci/studio-topology-handoff
@@ -3457,6 +3512,7 @@ case $scenario in
     content-custody)
         set --
         [ -z "$mail_update_runtime" ] || set -- "$MAIL_UPDATE_ARCHIVE_SHA256"
+        [ -z "$mail_scheduled_app" ] || set -- "$@" "$MAIL_SCHEDULED_APP_SHA256"
         ssh_bounded "$driver_time_bound" /home/vpci/guest-driver.sh "$expected_commit" "$SOURCE_SHA256" \
             "$MPQUIC_SHA256" "$PACKAGE_SHA256" "$scenario" "$@"
         ;;

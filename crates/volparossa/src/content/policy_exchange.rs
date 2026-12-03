@@ -116,9 +116,10 @@ pub(crate) async fn endorsement(feed: &Feed, socket: &Path, parent: &Path) -> Re
         publisher_key: feed.publisher,
         name: feed.name.clone(),
         min_revision: Some(feed.min_revision),
-        cache: feed.cache.clone(),
+        cache: Some(feed.cache.clone()),
         reuse_cache: true,
         cache_only: false,
+        ephemeral_cache: false,
         local_output: parent.join("unused-policy-endorsement"),
         limits: feed.limits.clone(),
     };
