@@ -180,6 +180,14 @@ For the current checkpoints and open work, see the [implementation status](../IM
   the first task when the route sampler rejected an observation.
   [Earlier native trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/46933622165)
   · [Sampler failure](https://github.com/VOLPAROSSA/volparossa/actions/runs/46968562857)
+- Core `1208aef8` added [owner-controlled archival](../COOPERATIVE_BROWSER.md)
+  for reconciled public tasks. The hosted workspace tests preserved original
+  evidence at the 32-task limit, verified that archival restores storage
+  capacity, and rejected a task whose backend returned without confirming
+  cleanup. The earlier native trial provisioned the model and runtime inside a
+  disposable guest. Regular Linux desktop provisioning still needs proof.
+  [Core workspace suite](https://github.com/VOLPAROSSA/volparossa/actions/runs/47080017541)
+  · [Core integration](https://github.com/VOLPAROSSA/volparossa/pull/519)
 
 ## Development branches — 18 November 2026
 
