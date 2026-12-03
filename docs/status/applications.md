@@ -28,6 +28,17 @@ For the current checkpoints and open work, see the [implementation status](../IM
   pane widths in light and dark. [Native delivery](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47001349348)
   · [Visual comparison](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47006104097)
   · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/54)
+- Mail `7b00881e` kept the originally selected draft when Thunderbird cleared
+  the selection while opening its review. Native delivery reached one recipient
+  with two acknowledgements. Reopening the delivery produced no duplicate.
+  Ordinary SMTP remained available. The 0.1.4 candidate archive SHA-256 is
+  `f39739b4cb68009e9dceece798e9d9f8f5d20424ba7a49f3ec548d8d36b20b34`.
+  The upgrade from 0.1.2 and rollback reopened the same saved draft in the same
+  profile. A separate native test with a synthetic broker ran the exact public
+  AI archive alongside the 0.1.4 candidate and preserved the paired host on AI
+  removal. [Native delivery](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47009985456)
+  · [Selection comparison](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47010687084)
+  · [Upgrade, rollback and AI compatibility](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47013372549)
 - The isolated gateway trial at Mail `3a1b6c36` used Postfix 3.10.13 on Debian 13.
   It verified STARTTLS identity, rejected unknown and external recipients
   before DATA, and delivered the queued message once after reopening the
@@ -35,6 +46,12 @@ For the current checkpoints and open work, see the [implementation status](../IM
   endpoint, DNS and delivery verification.
   [Gateway trial](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/46960410903)
   · [Gateway boundary](https://github.com/VOLPAROSSA/volparossa-mail/blob/a448d361f35c8ed1e5d3df4be8c657dc8dd5a5e2/docs/external-smtp.md)
+- The follow-up at Mail `51f234a1` opened the recovered message through the
+  installed owner's IMAPS listener in a fresh Thunderbird 157.0 profile. It
+  preserved the queue ID and exact MIME, verified the displayed Message-ID,
+  subject and body, and removed the disposable profile after exit.
+  [Native gateway run](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47014729304)
+  · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/58)
 - Mail `4780d327` installed the separate public AI archive alongside the
   paired alpha in native Thunderbird 157.0. The archive SHA-256 is
   `f3f3c74bc895ea4b00b6c7040bb7bcdf60003b0909fa1938a8f8ad4351de1db4`.
