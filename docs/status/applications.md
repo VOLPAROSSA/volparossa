@@ -84,7 +84,6 @@ For the current checkpoints and open work, see the [implementation status](../IM
   (0.1.6) and reopened the original draft with the previous package retained.
   Paired delivery and ordinary SMTP passed in the full native run. The tested
   tree merged as `6d7dc813`. The trial uses disposable release authorities.
-  Scheduled production activation remains open.
   [Full native run](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47047146391)
   · [Selection receipt](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47047146391/artifacts/15691611282)
   · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/68)
@@ -103,6 +102,22 @@ For the current checkpoints and open work, see the [implementation status](../IM
   [Signed recovery receipt](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47051199014/artifacts/15693465898)
   · [Full native run](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47051199014)
   · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/70)
+- Core `fbfd68c7` and Mail `d4e69f9` ran the actual systemd user timer against
+  the packaged Core socket inside a disposable Debian 13 topology. The
+  signed 0% offer deferred. The signed 100% offer selected the exact 0.1.7
+  archive and retained the previous package, saved draft, profile, policy
+  and native registration. A selected peer held both signed feeds (71,426
+  and 71,428 bytes). The publisher copies were removed before each tick,
+  and eight protected Exit TLS flows completed. The owner and private
+  runtime were removed, with identical guest parent network snapshots.
+  The selected archive SHA-256 is
+  `f36eae54c5184ba0efb4d8494e65dbb60d7c3d070218cb98d4fb750b13e69ee2`.
+  The trial used disposable release authorities. Production rollout still
+  needs an authorized publisher and release.
+  [Core and Mail timer trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/47066707601)
+  · [Original timer and custody receipts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47066707601/artifacts/15701246188)
+  · [Core integration](https://github.com/VOLPAROSSA/volparossa/pull/515)
+  · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/72)
 - The isolated gateway trial at Mail `3a1b6c36` used Postfix 3.10.13 on Debian 13.
   It verified STARTTLS identity, rejected unknown and external recipients
   before DATA, and delivered the queued message once after reopening the
