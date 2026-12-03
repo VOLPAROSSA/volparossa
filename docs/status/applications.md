@@ -118,6 +118,18 @@ For the current checkpoints and open work, see the [implementation status](../IM
   · [Original timer and custody receipts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47066707601/artifacts/15701246188)
   · [Core integration](https://github.com/VOLPAROSSA/volparossa/pull/515)
   · [Mail integration](https://github.com/VOLPAROSSA/volparossa-mail/pull/72)
+- Core `5998235a` and Mail `496a03e2` repeated the protected timer trial
+  using the actual Mail operator exporter for both offers. The exporter
+  receipts matched the signed Core manifests and the selected provider's
+  custody signatures. The exact archive above was deferred at 0% and
+  selected at 100%. The saved draft, profile, policy and registration
+  survived, eight protected Exit TLS flows completed, and the runner
+  removed the disposable owner and its runtime. The trial used disposable
+  release authorities.
+  [Core operator feed trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/47072868678)
+  · [Original export, custody and timer receipts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47072868678/artifacts/15703912243)
+  · [Core integration](https://github.com/VOLPAROSSA/volparossa/pull/517)
+  · [Mail exporter](https://github.com/VOLPAROSSA/volparossa-mail/pull/74)
 - The isolated gateway trial at Mail `3a1b6c36` used Postfix 3.10.13 on Debian 13.
   It verified STARTTLS identity, rejected unknown and external recipients
   before DATA, and delivered the queued message once after reopening the
