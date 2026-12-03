@@ -6,6 +6,7 @@ import copy
 import hashlib
 from pathlib import Path
 import runpy
+import subprocess
 import tempfile
 import unittest
 
@@ -106,6 +107,38 @@ def fixture():
 
 
 class CustodyEvidence(unittest.TestCase):
+    def test_mail_update_starts_the_five_privacy_observers_only_when_requested(self):
+        source = (HERE / "kvm-alpha-topology.sh").read_text()
+        observer = source.split("\nstart_privacy_observers() {\n", 1)[1].split("\n}\n", 1)[0]
+        script = """
+set -eu
+scenario=$1 MAIL_UPDATE_CUSTODY=$2 WORK=$3
+CLIENT=client EXIT_NODE=exit R0=relay0 R1=relay1 R2=relay2
+ip() {
+    case $1 in
+        -n) printf '[]\\n' ;;
+        netns) printf '%s\\n' "$*" ;;
+        *) return 1 ;;
+    esac
+}
+jq() { cat; }
+wait_observer() { wait "$1"; }
+start_privacy_observers() {
+""" + observer + "\n}\nstart_privacy_observers content-custody-mail-update-privacy"
+        for scenario, requested, accepted in (("content-custody", "yes", True),
+                                               ("content-custody", "no", False),
+                                               ("agent-jobs", "yes", False)):
+            with self.subTest(scenario=scenario, requested=requested), tempfile.TemporaryDirectory() as work:
+                result = subprocess.run(["sh", "-c", script, "test", scenario, requested, work],
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 0 if accepted else 1, result.stderr)
+                logs = {path.stem.rsplit("-", 1)[1]: path.read_text()
+                        for path in Path(work).glob("content-custody-mail-update-privacy-*.log")}
+                self.assertEqual(set(logs), set(CHECK["ROLES"]) if accepted else set())
+                for role, command in logs.items():
+                    self.assertIn(f"netns exec {role} python3", command)
+                    self.assertIn("--content-providers", command)
+
     def single_executor(self):
         value = fixture()
         phase = value["phases"]["fetch"]

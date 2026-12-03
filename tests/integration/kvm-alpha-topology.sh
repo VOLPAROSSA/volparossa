@@ -6608,6 +6608,8 @@ start_privacy_observers() {
             [ "$scenario" = content-custody ] || [ "$scenario" = agent-artifact ] || [ "$scenario" = agent-jobs ] || return 1 ;;
         content-custody-initial-privacy|content-custody-replacement-privacy)
             [ "$scenario" = content-custody ] || return 1 ;;
+        content-custody-mail-update-privacy)
+            [ "$scenario" = content-custody ] && [ "${MAIL_UPDATE_CUSTODY:-no}" = yes ] || return 1 ;;
         content-custody-executor-discovery-privacy)
             [ "$scenario" = agent-jobs ] \
                 && { [ "$agent_public_document" = yes ] || [ "$agent_cooperative_code_proposal" = yes ]; } \
