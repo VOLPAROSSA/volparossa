@@ -600,7 +600,10 @@ jobs:
 
       - name: Check native CPU contracts without loading models
         working-directory: workers/volparossa-ml
-        run: python3 -B -m unittest test_llama_cpu test_conversion_diagnostic test_native_output_constraint test_native_source_lifecycle test_native_session test_native_prefill
+        run: >-
+          python3 -B -m unittest test_llama_cpu test_conversion_diagnostic test_native_output_constraint
+          test_native_source_lifecycle test_native_session test_native_prefill
+          test_provision test_provision_retry test_provision_offline
 
       - name: Check native CPU cache hints and unchanged admission without loading models
         run: |
