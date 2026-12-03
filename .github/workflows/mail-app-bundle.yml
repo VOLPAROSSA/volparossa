@@ -3,12 +3,13 @@ name: Mail shared Debian installer
 on:
   workflow_dispatch:
   push:
-    branches: [feat/shared-mail-installation-trial]
+    branches: [feat/shared-mail-installation-trial, trial/mail-cloud-shared-core]
     paths:
       - '.github/workflows/mail-app-bundle.yml'
       - 'packaging/app-bundle-launcher.sh.in'
       - 'packaging/build-app-bundle.sh'
       - 'tests/packaging/mail-app-bundle*'
+      - 'tests/packaging/cloud-app-package-pins.json'
       - 'tests/packaging/original-actions-artifacts.py'
 
 permissions:
@@ -29,22 +30,38 @@ jobs:
         run: |
           python3 -B tests/packaging/original-actions-artifacts.py \
             tests/packaging/mail-app-bundle-pins.json "$RUNNER_TEMP/verified-mail-bundle-inputs"
-      - name: Assemble the single Mail installer
+      - name: Assemble each candidate with the same bootstrap
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           install -d "$RUNNER_TEMP/mail-candidate" "$RUNNER_TEMP/mail-proof"
-          sh packaging/build-app-bundle.sh --build "$RUNNER_TEMP/verified-mail-bundle-inputs" \
-            "$RUNNER_TEMP/mail-candidate/volparossa-mail-debian13-amd64.tar.gz"
-          cd "$RUNNER_TEMP/mail-candidate"
-          sha256sum volparossa-mail-debian13-amd64.tar.gz > volparossa-mail-debian13-amd64.tar.gz.sha256
-      - name: Install real Mail and the real Core pair on disposable Debian 13
+          mail="$RUNNER_TEMP/verified-mail-bundle-inputs"
+          assemble() {
+            local inputs=$1 name=$2
+            sh packaging/build-app-bundle.sh --build "$inputs" "$RUNNER_TEMP/mail-candidate/$name"
+            (cd "$RUNNER_TEMP/mail-candidate" && sha256sum "$name" > "$name.sha256")
+          }
+          assemble "$mail" volparossa-mail-debian13-amd64.tar.gz
+          if [[ -f tests/packaging/cloud-app-package-pins.json ]]; then
+            cloud="$RUNNER_TEMP/verified-cloud-bundle-inputs"
+            python3 -B tests/packaging/original-actions-artifacts.py \
+              tests/packaging/cloud-app-package-pins.json "$cloud"
+            for name in core.deb private-dns-worker.deb volparossa-app-install; do
+              cp --reflink=auto "$mail/$name" "$cloud/$name"
+            done
+            assemble "$cloud" volparossa-cloud-debian13-amd64.tar.gz
+          fi
+      - name: Install Mail and test Core reuse on disposable Debian 13
         run: |
           set -euo pipefail
+          options=()
+          if [[ -f tests/packaging/cloud-app-package-pins.json ]]; then options=(--with-cloud); fi
           docker run --rm --platform linux/amd64 \
             --mount "type=bind,source=$RUNNER_TEMP/mail-candidate,target=/candidate,readonly" \
             --mount "type=bind,source=$PWD/tests/packaging/mail-app-bundle.sh,target=/trial.sh,readonly" \
             debian:13-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d \
-            sh /trial.sh --disposable-container 2>&1 | tee "$RUNNER_TEMP/mail-proof/installation.log"
+            sh /trial.sh --disposable-container "${options[@]}" 2>&1 | tee "$RUNNER_TEMP/mail-proof/installation.log"
       - name: Preserve the installation transcript
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

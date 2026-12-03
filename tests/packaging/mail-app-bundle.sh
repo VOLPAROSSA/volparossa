@@ -3,6 +3,11 @@
 set -eu
 export LC_ALL=C
 test "${1:-}" = --disposable-container
+case "$#:${2:-}" in
+    1:) with_cloud=no ;;
+    2:--with-cloud) with_cloud=yes ;;
+    *) exit 64 ;;
+esac
 test -f /.dockerenv
 test "$(id -u)" -eq 0
 test "$(dpkg --print-architecture)" = amd64
@@ -101,3 +106,32 @@ print(json.dumps(report, sort_keys=True))
 PY
 printf 'PASS: Mail %s installed Core %s, refused a modified manifest, reused Core and recognized the missing user grant.\n' \
     "$mail_version" "$core_version"
+
+if [ "$with_cloud" = yes ]; then
+    stage=second-application
+    mkdir "$work/cloud"
+    (cd /candidate && sha256sum --check --strict volparossa-cloud-debian13-amd64.tar.gz.sha256)
+    tar -xzf /candidate/volparossa-cloud-debian13-amd64.tar.gz -C "$work/cloud"
+    cloud=$work/cloud/installer
+    cloud_version=$(dpkg-deb --field "$cloud/app.deb" Version)
+    test "$(dpkg-deb --field "$cloud/app.deb" Package)" = volparossa-cloud
+    sha256sum /usr/bin/volparossa-mail >"$work/mail.sha256"
+    rm "$cloud/core.deb" "$cloud/private-dns-worker.deb"
+    require_absent volparossa-cloud
+    "$cloud/install" >"$work/cloud-preview"
+    grep '^Inst volparossa-cloud ' "$work/cloud-preview"
+    if grep -E '^Inst (volparossa|volparossa-private-dns-worker|volparossa-mail) ' "$work/cloud-preview"; then
+        exit 1
+    fi
+    printf 'y\n' | "$cloud/install" --install
+    require_installed volparossa-cloud "$cloud_version"
+    runuser -u mail-owner -- volparossa-cloud --help
+    apt-get --yes purge volparossa-cloud
+    require_absent volparossa-cloud
+    require_installed volparossa-mail "$mail_version"
+    require_installed volparossa "$core_version"
+    require_installed volparossa-private-dns-worker "$core_version"
+    sha256sum --check --strict "$work/core.sha256" "$work/mail.sha256"
+    printf 'PASS: installed and removed Cloud %s after Mail %s using the same installed Core %s.\n' \
+        "$cloud_version" "$mail_version" "$core_version"
+fi
