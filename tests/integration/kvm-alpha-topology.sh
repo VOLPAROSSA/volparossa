@@ -142,10 +142,10 @@ print_plan() {
     if [ "$agent_cooperative_mail" = yes ]; then
         printf '%s\n' \
             'VOLPAROSSA cooperative Mail proof plan:' \
-            '  stage pinned Thunderbird and the public AI add-on in the disposable guest;' \
+            '  stage pinned Thunderbird and the public AI add-on for a separate disposable desktop account;' \
             '  discover two compatible 360M peers and refine incomplete public fragments within fixed bounds;' \
             '  prove explicit consent, real fragment and synthesis peers, and scoped live cancellation;' \
-            '  join the native answer to signed peer receipts and verify owned-state cleanup.'
+            '  verify control socket permissions, signers and inputs remain owner-private, and retire the test account.'
         return
     fi
     if [ "$agent_cooperative_browser" = yes ]; then
@@ -1355,8 +1355,10 @@ if [ "$agent_cooperative_browser" = yes ]; then
     done
 fi
 if [ "$agent_cooperative_mail" = yes ]; then
-    cooperative_pin=$source_directory/tests/integration/agent-cooperative-mail-pins.json
-    [ -f "$cooperative_pin" ] && [ ! -L "$cooperative_pin" ] || exit 69
+    for cooperative_fixture in agent-cooperative-mail-pins.json agent-cooperative-mail-owner.sh; do
+        [ -f "$source_directory/tests/integration/$cooperative_fixture" ] \
+            && [ ! -L "$source_directory/tests/integration/$cooperative_fixture" ] || exit 69
+    done
 fi
 if [ "$agent_cooperative_code" = yes ]; then
     for code_fixture in agent-cooperative-code.py agent-cooperative-code.sh agent-cooperative-browser.py \
@@ -2991,6 +2993,10 @@ fi
 if [ "$agent_cooperative_browser" = yes ]; then
     # shellcheck source=tests/integration/agent-cooperative-browser.sh
     . "$source_directory/tests/integration/agent-cooperative-browser.sh"
+fi
+if [ "$agent_cooperative_mail" = yes ]; then
+    # shellcheck source=tests/integration/agent-cooperative-mail-owner.sh
+    . "$source_directory/tests/integration/agent-cooperative-mail-owner.sh"
 fi
 if [ "$agent_cooperative_code" = yes ]; then
     # shellcheck source=tests/integration/agent-cooperative-code.sh

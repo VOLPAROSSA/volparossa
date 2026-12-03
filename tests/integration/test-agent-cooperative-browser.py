@@ -489,6 +489,46 @@ benchmark_select_route() { printf 'connect\n'; }
 
 
 class CooperativeBrowserProof(unittest.TestCase):
+    def test_service_credentials_join_actual_mainpid_to_a_stable_proc_snapshot(self):
+        raw = b"Name:\tfixture\nUid:\t1500 1500 1500 1500\nGid:\t1501 1501 1501 1501\nGroups:\t1501 1502\n"
+        identity = dict(pid=75, start_ticks=99)
+        with mock.patch.object(Path, "read_bytes", return_value=raw), \
+                mock.patch.dict(CHECK["JOBS"], identity=mock.Mock(return_value=identity)), \
+                mock.patch("subprocess.check_output", side_effect=["75\n", "75\n"]):
+            self.assertEqual(CHECK["service_credentials"]("fixture.service"),
+                             dict(Uid=(1500,) * 4, Gid=(1501,) * 4, Groups=(1501, 1502)))
+        for pids, identities in ((["0\n"], [identity]),
+                                 (["75\n", "76\n"], [identity, identity]),
+                                 (["75\n"], [identity, dict(pid=75, start_ticks=100)])):
+            with self.subTest(pids=pids, identities=identities), \
+                    mock.patch.object(Path, "read_bytes", return_value=raw), \
+                    mock.patch.dict(CHECK["JOBS"], identity=mock.Mock(side_effect=identities)), \
+                    mock.patch("subprocess.check_output", side_effect=pids):
+                with self.assertRaises(ValueError) as caught:
+                    CHECK["service_credentials"]("fixture.service")
+                self.assertEqual(CHECK["observer_invariant_reason"](caught.exception),
+                                 "desktop_service_absent" if pids == ["0\n"] else "desktop_service_changed")
+
+    def test_desktop_owner_receipt_is_closed_and_legacy_evidence_remains_readable(self):
+        value = fixture()
+        CHECK["check_evidence"](value, REVISION, value["provision"])
+        owner = dict(version=1, separate_operator_uid=True, driver_operator_uid=True, broker_operator_uid=True,
+            operator_groups_limited=True, core_service_uid=True, core_socket_policy=True,
+            nonmember_core_socket_denied=True, operator_socket_private=True, core_signer_denied=True,
+            core_passphrase_denied=True, core_task_input_denied=True, operator_account_removed=True,
+            operator_group_removed=True, operator_home_removed=True, operator_socket_removed=True)
+        value["desktop_owner"] = owner
+        CHECK["check_evidence"](value, REVISION, value["provision"])
+        invalid = [None, dict(owner, version=True), dict(owner, version=2), dict(owner, raw_path="private")]
+        for key in owner.keys() - {"version"}:
+            invalid.extend((dict(owner, **{key: False}), dict(owner, **{key: 1}),
+                            {name: flag for name, flag in owner.items() if name != key}))
+        for receipt in invalid:
+            with self.subTest(receipt=receipt):
+                value["desktop_owner"] = receipt
+                with self.assertRaises(ValueError):
+                    CHECK["check_evidence"](value, REVISION, value["provision"])
+
     def test_mail_worker_runtime_summarizes_verified_rows_by_stage(self):
         root = Path("/synthetic/task")
         reports = {
@@ -879,7 +919,7 @@ class CooperativeBrowserProof(unittest.TestCase):
 
     def test_discovered_selector_is_explicit_and_service_argv_has_no_fixed_peers(self):
         source = (HERE / "agent-cooperative-browser.sh").read_text()
-        selector = bounded_selector(source, '\n    set -- --model-profile', '    PHASE=$cooperative_proof_name-service')
+        selector = bounded_selector(source, '\n    set -- --model-profile', '    cooperative_network=NetworkNamespacePath=')
         for flag, expected in (("no", ["--model-profile", "smollm2-135m-v1", "--provider-key", "peer-a", "--provider-key", "peer-b"]),
                                ("yes", ["--model-profile", "smollm2-360m-v1", "--discover-peers", "--refine-incomplete", "--refinement-levels", "4"])):
             inert = 'jobs_key_a=peer-a\njobs_key_b=peer-b\nagent_cooperative_browser_discovered="$1"\n' + selector + '\nprintf "%s\\0" "$@"\n'
@@ -1450,7 +1490,6 @@ class CooperativeBrowserProof(unittest.TestCase):
                 self.assertEqual(CHECK["closed_status"](path), dict(state="invalid"))
         shell = (HERE / "agent-cooperative-browser.sh").read_text()
         self.assertIn("--property=SetLoginEnvironment=yes", shell)
-        self.assertIn("--property=User=volparossa --property=Group=volparossa", shell)
         self.assertIn("--property=CapabilityBoundingSet= --property=AmbientCapabilities=", shell)
         self.assertIn('diagnostic "$WORK" "$cooperative_browser_status"', shell)
         jobs = (HERE / "agent-jobs-smoke.sh").read_text()
