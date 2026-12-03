@@ -6,6 +6,7 @@
 //! listens, discovers peers, or adopts a directory named by a network request.
 
 pub mod activity;
+#[cfg(feature = "compute")]
 pub mod compute;
 pub mod custody;
 pub mod custody_storage;
@@ -274,7 +275,9 @@ pub struct PublicationRegistry {
     mailbox: Option<Arc<crate::mailbox::wire::MailboxService>>,
     private_storage: Option<Arc<crate::private_storage::wire::StorageService>>,
     custody: Option<Arc<custody::CustodyService>>,
+    #[cfg(feature = "compute")]
     compute: Option<Arc<compute::ComputeService>>,
+    #[cfg(feature = "compute")]
     quote: Option<Arc<compute::quote::QuoteService>>,
 }
 #[derive(Clone)]
@@ -347,36 +350,54 @@ impl PublicationRegistry {
 
     /// Attach an explicitly configured compute broker to this provider snapshot.
     /// This does not grant remote callers model, dataset or resource authority.
+    #[cfg(feature = "compute")]
     pub fn set_compute(&mut self, service: Arc<compute::ComputeService>) {
         self.compute = Some(service);
     }
 
     /// Withdraw the explicitly attached compute service without deleting publications.
+    #[cfg(feature = "compute")]
     pub fn clear_compute(&mut self) {
         self.compute = None;
     }
 
     /// Whether a caller explicitly attached a compute service, independent of public files.
     pub fn has_compute(&self) -> bool {
-        self.compute.is_some()
+        #[cfg(feature = "compute")]
+        {
+            self.compute.is_some()
+        }
+        #[cfg(not(feature = "compute"))]
+        {
+            false
+        }
     }
 
     /// Attach explicit finite quote authority alongside, not instead of, public compute.
+    #[cfg(feature = "compute")]
     pub fn set_quote(&mut self, service: Arc<compute::quote::QuoteService>) {
         self.quote = Some(service);
     }
 
     /// Remove this quote attachment without withdrawing unrelated public services.
     /// The attachment owner must also deactivate its service and supervisor.
+    #[cfg(feature = "compute")]
     pub fn clear_quote(&mut self) {
         self.quote = None;
     }
 
     /// Only a supervised, finite quote owner keeps automatic provider discovery live.
     pub fn has_quote(&self) -> bool {
-        self.quote
-            .as_ref()
-            .is_some_and(|service| service.is_active())
+        #[cfg(feature = "compute")]
+        {
+            self.quote
+                .as_ref()
+                .is_some_and(|service| service.is_active())
+        }
+        #[cfg(not(feature = "compute"))]
+        {
+            false
+        }
     }
 
     /// Register the original independently verified envelope without opting into replication.
@@ -668,6 +689,7 @@ where
         {
             activity.enter(activity::Stage::OtherProtocol);
         }
+        #[cfg(feature = "compute")]
         if selector.version == compute::quote::confirmation::SELECTOR_VERSION
             && selector.operation == compute::quote::SELECTOR_OPERATION
             && selector.manifest_id.is_empty()
@@ -681,6 +703,7 @@ where
                 .map_err(|_| ProviderError::Protocol)?;
             return Ok(TransferProgress::default());
         }
+        #[cfg(feature = "compute")]
         if selector.version == compute::quote::SELECTOR_VERSION
             && selector.operation == compute::quote::SELECTOR_OPERATION
             && selector.manifest_id.is_empty()
@@ -694,6 +717,7 @@ where
                 .map_err(|_| ProviderError::Protocol)?;
             return Ok(TransferProgress::default());
         }
+        #[cfg(feature = "compute")]
         if selector.version == compute::SELECTOR_VERSION
             && selector.operation == compute::SELECTOR_OPERATION
             && selector.manifest_id.is_empty()

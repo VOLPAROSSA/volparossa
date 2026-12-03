@@ -5,8 +5,11 @@
 
 mod background_custody;
 mod cancellation;
+#[cfg(feature = "compute")]
 mod compute;
+#[cfg(feature = "compute")]
 mod compute_discovery;
+#[cfg(feature = "compute")]
 mod compute_remote;
 mod contribution;
 mod custody;
@@ -26,11 +29,13 @@ mod provider_events;
 mod provider_loop_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod provider_session_tests;
+#[cfg(feature = "compute")]
 mod quote;
+#[cfg(feature = "compute")]
 mod quote_remote;
 mod recent;
 mod rediscovery;
-#[cfg(test)]
+#[cfg(all(test, feature = "compute"))]
 mod refresh_tests;
 mod replication;
 mod replication_budget;
@@ -239,9 +244,12 @@ pub(crate) struct ContentRuntime {
     source_costs: Arc<Mutex<https::sources::SourceCosts>>,
     worker_budget: worker_budget::WorkerBudget,
     contribution: Arc<Mutex<Option<Arc<contribution::ContributionRuntime>>>>,
+    #[cfg(feature = "compute")]
     compute: Arc<Mutex<Option<Arc<compute::Attachment>>>>,
+    #[cfg(feature = "compute")]
     quote: Arc<Mutex<Option<quote::Attachment>>>,
     // Process-long: cancelling/detaching a service cannot create another firmware slot.
+    #[cfg(feature = "compute")]
     quote_firmware: Arc<tokio::sync::Semaphore>,
     object_policy: volparossa_content::object_policy::ObjectPolicyGate,
     object_policy_owner: Arc<std::sync::OnceLock<object_policy::ObjectPolicyOwner>>,
@@ -302,8 +310,11 @@ impl ContentRuntime {
             source_costs: Arc::new(Mutex::new(https::sources::SourceCosts::default())),
             worker_budget: worker_budget::WorkerBudget::default(),
             contribution: Arc::new(Mutex::new(None)),
+            #[cfg(feature = "compute")]
             compute: Arc::new(Mutex::new(None)),
+            #[cfg(feature = "compute")]
             quote: Arc::new(Mutex::new(None)),
+            #[cfg(feature = "compute")]
             quote_firmware: Arc::new(tokio::sync::Semaphore::new(1)),
             object_policy: volparossa_content::object_policy::ObjectPolicyGate::default(),
             object_policy_owner: Arc::new(std::sync::OnceLock::new()),
@@ -661,9 +672,11 @@ impl ContentRuntime {
         discovery: &DiscoveryControlHandle,
     ) -> Result<ContentReceipt, ContentError> {
         let mut current = self.service.lock().await;
+        #[cfg(feature = "compute")]
         if let Some(attachment) = self.compute.lock().await.take() {
             attachment.deactivate();
         }
+        #[cfg(feature = "compute")]
         if let Some(attachment) = self.quote.lock().await.take() {
             attachment.stop().await;
         }

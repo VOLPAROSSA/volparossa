@@ -18,6 +18,7 @@ use volparossa_content::{
 use volparossa_identity::IdentityStore;
 use zeroize::Zeroizing;
 
+#[cfg(feature = "compute")]
 pub(crate) mod agent_artifact;
 mod browser_download;
 mod custody;
@@ -28,9 +29,13 @@ mod handoff;
 mod https_download;
 mod mailbox;
 mod named_download;
+#[cfg(feature = "compute")]
 pub(crate) mod peer_update;
+#[cfg(feature = "compute")]
 pub(crate) mod policy_bundle;
+#[cfg(feature = "compute")]
 pub(crate) mod policy_decision;
+#[cfg(feature = "compute")]
 pub(crate) mod policy_exchange;
 mod private_message;
 mod provider_activity;
@@ -39,10 +44,12 @@ pub(crate) use private_message::Unlock as IdentityUnlock;
 pub(crate) mod public_text;
 mod retain;
 mod site;
+#[cfg(feature = "compute")]
 pub(crate) mod source_catalog;
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
+    #[cfg(feature = "compute")]
     /// Pack a trained adapter or retrieve an authenticated adapter/dataset pair from peers.
     #[command(subcommand)]
     Agent(agent_artifact::Command),
@@ -360,6 +367,7 @@ pub(crate) struct Publish {
 
 /// Explicit owner configuration for an offline first publication of an adapter bundle.
 /// The coordinator records that manifest before separately requesting contribution.
+#[cfg(feature = "compute")]
 pub(crate) struct AdapterPublication {
     pub(crate) input: PathBuf,
     pub(crate) cache: PathBuf,
@@ -375,9 +383,11 @@ pub(crate) struct AdapterPublication {
 }
 
 /// Existing training callers retain their name; publication itself claims no training.
+#[cfg(feature = "compute")]
 pub(crate) type TrainingPublication = AdapterPublication;
 
 /// Immutable quorum decision as inert native content; the publisher gains no policy authority.
+#[cfg(feature = "compute")]
 pub(crate) struct PolicyDecisionPublication {
     pub(crate) input: PathBuf,
     pub(crate) cache: PathBuf,
@@ -391,13 +401,16 @@ pub(crate) struct PolicyDecisionPublication {
     pub(crate) limits: Limits,
 }
 
+#[cfg(feature = "compute")]
 pub(crate) const POLICY_DECISION_CONTENT_TYPE: &str = "application/vnd.volparossa.object-policy.v1";
 
 impl Publish {
+    #[cfg(feature = "compute")]
     pub(crate) fn policy_decision(args: PolicyDecisionPublication) -> Self {
         Self::policy_object(args, POLICY_DECISION_CONTENT_TYPE)
     }
 
+    #[cfg(feature = "compute")]
     pub(super) fn policy_object(
         args: PolicyDecisionPublication,
         content_type: &'static str,
@@ -421,10 +434,12 @@ impl Publish {
             limits: args.limits,
         }
     }
+    #[cfg(feature = "compute")]
     pub(crate) fn training_bundle(args: TrainingPublication) -> Self {
         Self::adapter_bundle(args)
     }
 
+    #[cfg(feature = "compute")]
     pub(crate) fn adapter_bundle(args: AdapterPublication) -> Self {
         Self {
             input: args.input,
@@ -557,6 +572,7 @@ pub(crate) async fn run(command: Command, socket: &Path) -> Result<()> {
         ContentFetchRequest, ContentServeRequest, Empty, control_request::Operation,
     };
     let report = match command {
+        #[cfg(feature = "compute")]
         Command::Agent(args) => return agent_artifact::run(args, socket).await,
         Command::Site(args) => return site::run(args, socket).await,
         Command::BrowserDownload(args) => return browser_download::run(args, socket).await,
@@ -1857,7 +1873,7 @@ mod contribution_tests {
     }
 
     #[test]
-    fn contribute_cli_and_training_publication_require_explicit_existing_material() {
+    fn contribute_cli_requires_explicit_existing_material() {
         let key = hex::encode(SigningKey::from_bytes(&[43; 32]).verifying_key().as_bytes());
         let base = [
             "volparossa",
@@ -1906,6 +1922,11 @@ mod contribution_tests {
             ]))
             .is_err()
         );
+    }
+
+    #[cfg(feature = "compute")]
+    #[test]
+    fn training_publication_requires_explicit_existing_material() {
         let mut publication = Publish::training_bundle(TrainingPublication {
             input: "/owner/adapter.bundle".into(),
             cache: "/owner/cache".into(),

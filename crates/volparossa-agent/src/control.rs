@@ -322,6 +322,7 @@ async fn process_connection(
                 ))
                 .await
             }
+            #[cfg(feature = "compute")]
             Some(control_request::Operation::ComputeRemote(remote)) => {
                 Box::pin(context.content.compute_remote(
                     remote.clone(),
@@ -332,6 +333,7 @@ async fn process_connection(
                 ))
                 .await
             }
+            #[cfg(feature = "compute")]
             Some(control_request::Operation::QuoteRemote(remote)) => {
                 Box::pin(context.content.quote_remote(
                     remote.clone(),
@@ -342,6 +344,11 @@ async fn process_connection(
                 ))
                 .await
             }
+            #[cfg(not(feature = "compute"))]
+            Some(
+                control_request::Operation::ComputeRemote(_)
+                | control_request::Operation::QuoteRemote(_),
+            ) => Err(crate::content::ContentError::Unavailable),
             _ => return Err(ControlServerError::InvalidFrame),
         };
         return match result {
@@ -457,18 +464,22 @@ async fn handle_request(request: ControlRequest, context: &ControlContext) -> Co
                 Err(error) => content_response(request_id, Err(error)),
             }
         }
+        #[cfg(feature = "compute")]
         control_request::Operation::ComputeAttach(request) => content_response(
             request_id,
             context.content.compute_attach(&request, context).await,
         ),
+        #[cfg(feature = "compute")]
         control_request::Operation::QuoteAttach(request) => content_response(
             request_id,
             context.content.quote_attach(&request, context).await,
         ),
+        #[cfg(feature = "compute")]
         control_request::Operation::QuoteDetach(_) => content_response(
             request_id,
             context.content.quote_detach(&context.discovery).await,
         ),
+        #[cfg(feature = "compute")]
         control_request::Operation::ComputeDiscover(request) => {
             match Box::pin(context.content.compute_discover(&request, context)).await {
                 Ok(discovered) => response(
@@ -479,6 +490,13 @@ async fn handle_request(request: ControlRequest, context: &ControlContext) -> Co
                 ),
                 Err(error) => content_response(request_id, Err(error)),
             }
+        }
+        #[cfg(not(feature = "compute"))]
+        control_request::Operation::ComputeAttach(_)
+        | control_request::Operation::QuoteAttach(_)
+        | control_request::Operation::QuoteDetach(_)
+        | control_request::Operation::ComputeDiscover(_) => {
+            content_response(request_id, Err(crate::content::ContentError::Unavailable))
         }
         control_request::Operation::MailboxServe(request) => content_response(
             request_id,

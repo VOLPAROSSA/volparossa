@@ -802,6 +802,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Check the package profile used by Mail
+        run: >-
+          cargo check --locked --offline --no-default-features
+          -p volparossa -p volparossa-agent -p volparossa-helper-entry
+          --bin volparossa --bin volparossa-agent --bin volparossa-helper
+
       - name: Run strict Clippy
         run: >-
           cargo clippy --keep-going --locked --offline --workspace --all-targets
