@@ -161,8 +161,8 @@ class PublicRsaScope(unittest.TestCase):
     def test_collateral_public_only_source_and_direct_edge_are_exact(self):
         for relative, old, new in ((M.COLLATERAL, "RsaPublicKey", "RsaPrivateKey"),
                 (Path("Cargo.toml"), 'version = "=0.9.10"', 'version = "0.9.10"'),
-                (M.CONTENT, 'rsa.workspace = true', 'rsa = "0.9.10"'),
-                (M.CONTENT, 'rsa.workspace = true', '')):
+                (M.CONTENT, 'rsa = { workspace = true, optional = true }', 'rsa = "0.9.10"'),
+                (M.CONTENT, 'rsa = { workspace = true, optional = true }', '')):
             path = self.root / relative
             original = path.read_text()
             self.assertIn(old, original)
@@ -225,7 +225,10 @@ class PublicRsaScope(unittest.TestCase):
             ("Cargo.toml", 'sev = { path = "third_party/rust/vendor/sev-8.0.0" }',
                 'sev = { path = "third_party/rust/vendor/unreviewed-sev" }'),
             ("Cargo.toml", 'features = ["snp", "crypto_nossl"]', 'features = ["snp", "crypto_nossl", "sev"]'),
-            (str(M.CONTENT), "sev.workspace = true", 'renamed = { workspace = true, package = "sev" }'),
+            (str(M.CONTENT), "sev = { workspace = true, optional = true }",
+                'renamed = { workspace = true, optional = true, package = "sev" }'),
+            *((str(M.CONTENT), f"{name} = {{ workspace = true, optional = true }}",
+                f"{name}.workspace = true") for name in ("rsa", "sev")),
             (str(M.SNP), "use sev::{", "use sev::{ /* changed */"),
             (str(M.SNP.parent.with_suffix(".rs")), "#[cfg(test)]\nmod tests;", "mod tests;")]
         for relative, old, new in cases:

@@ -98,8 +98,8 @@ def verify_repository(root):
             for loc, declaration in dependencies(read_toml(manifest), ()))
     require(observed == [("Cargo.toml", ("workspace", "dependencies", "rsa"), RSA_MANIFEST),
         ("Cargo.toml", ("workspace", "dependencies", "sev"), SEV_MANIFEST),
-        (CONTENT.as_posix(), ("dependencies", "rsa"), {"workspace": True}),
-        (CONTENT.as_posix(), ("dependencies", "sev"), {"workspace": True})])
+        (CONTENT.as_posix(), ("dependencies", "rsa"), {"workspace": True, "optional": True}),
+        (CONTENT.as_posix(), ("dependencies", "sev"), {"workspace": True, "optional": True})])
     require(read_toml(root / "Cargo.toml")["patch"][GIT] == {
         "sev": {"path": SEV_SCOPE.VENDOR.as_posix()}})
     lock = read_toml(root / "Cargo.lock")["package"]

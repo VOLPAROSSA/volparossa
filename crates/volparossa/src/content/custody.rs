@@ -82,6 +82,7 @@ pub(super) async fn run(command: Command, socket: &Path) -> Result<()> {
 }
 
 /// Composition preserves incomplete signed observations for the enrolling owner.
+#[cfg(feature = "compute")]
 pub(super) async fn deposit_existing(
     publication: &super::PolicyDecisionPublication,
     providers: Vec<VerifyingKey>,
