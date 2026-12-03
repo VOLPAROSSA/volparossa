@@ -88,6 +88,17 @@ copy, both installation orders passed on Debian 13. The second application
 reused Core `0.1.0-1` and its matching DNS worker.
 [Development downloads and transcripts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47172819652/attempts/1)
 
+Mail at `d8b0761f` runs the paired commands through the package launcher in the
+selected Thunderbird profile. The native Debian 13 trial reported different
+address books for the two enrolled profiles and preserved the ordinary
+Thunderbird account's address book. The packaged Signal runtime generated the
+public prekey bundle. With the shared bootstrap at `f1d3e842`, the upgrade from
+Mail `0.1.7-3` to `0.1.7-4` preserved the same profile directory, preferences,
+pairing address book, encrypted owner identity and installed Core pair. Both
+fresh installation orders passed with Cloud `0.1.0~dev1`.
+[Native Mail package](https://github.com/VOLPAROSSA/volparossa-mail/actions/runs/47180312493/attempts/1)
+· [New development downloads and installer receipts](https://github.com/VOLPAROSSA/volparossa/actions/runs/47181969092/attempts/1)
+
 The disposable twelve-node trial on `98441a0e` installed the same Mail and
 Cloud archives. Mail attached to the same Unix socket that Cloud's packaged file
 commands used for protected storage. The running packaged Core retained the
@@ -919,6 +930,17 @@ Signal Desktop exported a 198,352-byte encrypted backup. When two of three Stora
 With Thunderbird closed, the owner’s Stalwart server accepted a second message over local SMTP. It rejected an unknown local recipient and external forwarding. After Stalwart restarted on the same SQLite database, the owner recovered both the original import and the delivered message, including its stored transport headers. This exercised an isolated loopback mail server. [Source-bound Thunderbird and Stalwart receipts](https://github.com/VOLPAROSSA/volparossa-mail/tree/5bb90ec3be8c168fd58a19e2d03f626f6560d96b/third_party/thunderbird-stalwart-owner-smtp)
 
 ## Paired Mail delivery
+
+Core `21306a7c` repeated the protected delivery with the runtime from Mail
+`de661d61`. Separate sender and recipient agents took turns offline. Two
+providers confirmed 91,992 encrypted bytes, and Stalwart returned all 90,139
+original message bytes. Both providers signed the import acknowledgements;
+the next fetch returned zero messages. Cleanup left zero owned objects and the
+host snapshots matched. The ten Mail client files used in the trial, Node and
+the native Signal module match the files in the Mail `0.1.7-4` Debian package
+byte for byte. The topology trial ran the delivery adapter with a separate
+Stalwart fixture.
+[Protected Mail report and raw evidence](https://github.com/VOLPAROSSA/volparossa/actions/runs/47179643313/attempts/1)
 
 On Core `d272a11b` and Mail `30cc423a`, the sender and recipient used separate Core agents, control sockets and network namespaces. While the recipient was offline, both custodians accepted 91,992 encrypted bytes. With the sender offline and one custodian restarted, Stalwart imported all 90,139 original MIME bytes. Both custodians signed the acknowledgements after import. The next fetch returned zero messages. Enrollment, send and receive completed 2, 2 and 7 Exit MPTCP/TLS exchanges respectively. All nine captures recorded zero direct client–Exit packets and zero packet-socket drops. Cleanup left zero owned objects and the host snapshots matched. The fixture kept both clients isolated from direct Exit routes. [Original guest report](../development/evidence/paired-mail-peers-45424248328/paired-mail-peers-smoke.json) · [Hosted topology trial](https://github.com/VOLPAROSSA/volparossa/actions/runs/45424248328)
 
