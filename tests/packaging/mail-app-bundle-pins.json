@@ -27,37 +27,37 @@
   {
     "repository": "VOLPAROSSA/volparossa-mail",
     "workflow": ".github/workflows/mail-debian-package.yml",
-    "revision": "8bc91214bd63c429a814659f87c65f15e1b7a07e",
-    "run": 47150026737,
+    "revision": "d8b0761fe80d36a9450cb9005737b99035c2d7df",
+    "run": 47180312493,
     "attempt": 1,
-    "artifact": 15748833747,
-    "name": "mail-debian-8bc91214bd63c429a814659f87c65f15e1b7a07e",
-    "bytes": 152042523,
-    "sha256": "3f1b3a9175092744746bde3310e99aea22aa033c910bae0bde92d1db7ad039ee",
+    "artifact": 15761874603,
+    "name": "mail-debian-d8b0761fe80d36a9450cb9005737b99035c2d7df",
+    "bytes": 152029624,
+    "sha256": "56727684d93136a21a4de41eea1f2d1443026118c1eb40a882c7e5a146c9d326",
     "files": {
-      "volparossa-mail_0.1.7-3_amd64.deb": {
-        "bytes": 151997348,
-        "sha256": "ec51b2ac7d0edc91b26fa5efeef0d36f24227a53b6963a9cab0bf992376da2a4",
+      "volparossa-mail_0.1.7-4_amd64.deb": {
+        "bytes": 151984484,
+        "sha256": "d3b2151abae8533fe235321812106d991b8eeabda1e4ba2b05cb4cbd3e74b96f",
         "output": "app.deb"
       },
-      "volparossa-mail_0.1.7-3_amd64.deb.sha256": {"bytes": 100},
-      "package-proof.json": {"bytes": 660}
+      "volparossa-mail_0.1.7-4_amd64.deb.sha256": {"bytes": 100},
+      "package-proof.json": {"bytes": 701}
     }
   },
   {
     "repository": "VOLPAROSSA/volparossa",
     "workflow": ".github/workflows/quality.yml",
-    "revision": "80b2e960fa0d25d52bcadbc31594126fa7b089eb",
-    "run": 47172031190,
+    "revision": "f1d3e8421b8b03581bcbd2fc2b330f5f5cd4fce7",
+    "run": 47181150552,
     "attempt": 1,
-    "artifact": 15759067415,
-    "name": "volparossa-app-bootstrap-80b2e960fa0d25d52bcadbc31594126fa7b089eb",
-    "bytes": 3625788,
-    "sha256": "7c58ab4ea9dd5c7fcabfb775afb79010f7a4672788fa2ef05d4b224d31250cbe",
+    "artifact": 15763321562,
+    "name": "volparossa-app-bootstrap-f1d3e8421b8b03581bcbd2fc2b330f5f5cd4fce7",
+    "bytes": 3630999,
+    "sha256": "0da985047b9ae2b3255f8455b44c36f2a33f11b7c816874ec1e9f88d6059337e",
     "files": {
       "volparossa-app-install": {
-        "bytes": 14710904,
-        "sha256": "a43482c0776b3443762d53c1ed253322d56598abf7cf32128cd59e7681412ad6",
+        "bytes": 14733200,
+        "sha256": "7cc2abeba17eca274dae85a44b42dd4b82927f1abf4e86a8c02fe94af9cc1974",
         "output": "volparossa-app-install",
         "executable": true
       },
