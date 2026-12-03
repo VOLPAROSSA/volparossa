@@ -104,8 +104,8 @@ fn select_core(bundle: &Bundle, transaction: &Transaction) -> Result<CoreSelecti
 }
 
 fn main() -> Result<()> {
-    let argv: Vec<_> = std::env::args_os().skip(1).collect();
-    if let [option, path] = argv.as_slice()
+    let invocation: Vec<_> = std::env::args_os().skip(1).collect();
+    if let [option, path] = invocation.as_slice()
         && option == "--check-transaction"
     {
         ensure!(
