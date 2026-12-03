@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Source-bound Gecko/public-service/real-peer proof; no private offload or answer-quality claim."""
+import grp
 import hashlib
 import json
 import os
@@ -22,6 +23,12 @@ PINS = HERE / "agent-cooperative-browser-pins.json"
 QUESTION = DOCUMENT["QUESTION"]
 NAME = "agent-cooperative-browser"
 MAIL_NAME = "agent-cooperative-mail"
+MAIL_OPERATOR = "volparossa-mail-ai"
+MAIL_DESKTOP_RUNTIME_FIELDS = frozenset(("separate_operator_uid", "driver_operator_uid", "broker_operator_uid",
+    "operator_groups_limited", "core_service_uid", "core_socket_policy", "nonmember_core_socket_denied",
+    "operator_socket_private", "core_signer_denied", "core_passphrase_denied", "core_task_input_denied"))
+MAIL_DESKTOP_CLEANUP_FIELDS = frozenset(("operator_account_removed", "operator_group_removed",
+    "operator_home_removed", "operator_socket_removed"))
 TRIAL = None  # Omitted selector preserves the original fixed-135M proof contract.
 FILES = (
     "scripts/smoke_cooperative_compute.py", "scripts/smoke_compute_model.py", "scripts/smoke_privacy.py",
@@ -77,6 +84,15 @@ OBSERVER_INVARIANT_REASONS = {
     "observed worker ownership differs": "worker_ownership",
     "observed task workers still alive": "worker_cleanup",
     "synthesis published different frontier rows": "synthesis_dataset_binding",
+    "Mail owner service is not running": "desktop_service_absent",
+    "Mail owner service changed during credential observation": "desktop_service_changed",
+    "Mail operator account is not separate": "desktop_owner_account",
+    "Mail native driver or broker is not the restricted operator": "desktop_operator_credentials",
+    "Mail Core service is not the unprivileged agent": "desktop_core_credentials",
+    "Mail Core socket policy differs": "desktop_core_socket",
+    "Mail operator socket is not owner-only": "desktop_operator_socket",
+    "Mail owner private file policy differs": "desktop_private_file",
+    "Mail owner access probe did not observe exact EACCES": "desktop_access_denial",
 }
 EXECUTION_PHASES = frozenset(('input', 'validation', 'directory', 'source_selection', 'provider_selection',
     'source_retention', 'tokenization', 'publication', 'enrollment_save', 'peer_execution', 'refinement', 'synthesis',
@@ -364,7 +380,127 @@ def digest(path):
 
 
 def paths(work):
+    if NAME == MAIL_NAME:
+        return (work / "mail-ai-owner/browser", work / "mail-ai-owner/tasks")
     return (work / "agent-jobs-user/browser", work / "state-client/compute-source/public-browser")
+
+
+def check_desktop_owner(value, *, cleanup=True):
+    fields = MAIL_DESKTOP_RUNTIME_FIELDS | (MAIL_DESKTOP_CLEANUP_FIELDS if cleanup else frozenset())
+    require(isinstance(value, dict) and set(value) == fields | {"version"}
+            and type(value["version"]) is int and value["version"] == 1
+            and all(value[key] is True for key in fields), "Mail desktop owner proof is incomplete")
+
+
+def service_credentials(unit):
+    command = ["systemctl", "show", "--property=MainPID", "--value", unit]
+    raw = subprocess.check_output(command, text=True, timeout=5).strip()
+    require(raw.isdecimal() and int(raw) > 0, "Mail owner service is not running")
+    pid = int(raw)
+    identity = JOBS["identity"](pid)
+    raw_status = Path(f"/proc/{pid}/status").read_bytes()
+    require(len(raw_status) <= 65536, "Mail owner process status exceeds bound")
+    status = {line.split(":", 1)[0]: line.split(":", 1)[1].split()
+              for line in raw_status.decode("ascii").splitlines() if ":" in line}
+    require(JOBS["identity"](pid) == identity
+            and subprocess.check_output(command, text=True, timeout=5).strip() == raw,
+            "Mail owner service changed during credential observation")
+    return {key: tuple(int(value) for value in status[key]) for key in ("Uid", "Gid", "Groups")}
+
+
+def require_eacces(account, path, operation):
+    require(operation in ("connect", "open") and account.pw_uid > 0, "invalid Mail access probe")
+    probe = '''import errno, os, pathlib, socket, sys
+uid, gid = int(sys.argv[1]), int(sys.argv[2])
+status = dict(line.split(":", 1) for line in pathlib.Path("/proc/self/status").read_text().splitlines() if ":" in line)
+if (os.getresuid() != (uid, uid, uid) or os.getresgid() != (gid, gid, gid) or os.getgroups()
+        or any(int(status[key].strip(), 16) for key in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"))
+        or status["NoNewPrivs"].strip() != "1"):
+    sys.exit(2)
+try:
+    if sys.argv[3] == "connect":
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+            peer.settimeout(2)
+            peer.connect(sys.argv[4])
+    else:
+        with open(sys.argv[4], "rb"):
+            pass
+except OSError as error:
+    sys.exit(0 if error.errno == errno.EACCES else 3)
+sys.exit(4)
+'''
+    result = subprocess.run(["setpriv", f"--reuid={account.pw_uid}", f"--regid={account.pw_gid}",
+        "--clear-groups", "--inh-caps=-all", "--ambient-caps=-all", "--bounding-set=-all", "--no-new-privs",
+        "--", sys.executable, "-I", "-B", "-c", probe, str(account.pw_uid), str(account.pw_gid), operation, str(path)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
+    require(result.returncode == 0, "Mail owner access probe did not observe exact EACCES")
+
+
+def desktop_owner_precheck(work):
+    operator, core, nonmember = (pwd.getpwnam(name) for name in (MAIL_OPERATOR, "volparossa", "nobody"))
+    users_gid = grp.getgrnam("volparossa-users").gr_gid
+    require(0 < operator.pw_uid != core.pw_uid > 0 and operator.pw_dir == str(work / "mail-ai-owner")
+            and operator.pw_gid == grp.getgrnam(MAIL_OPERATOR).gr_gid
+            and nonmember.pw_uid not in (core.pw_uid, operator.pw_uid)
+            and nonmember.pw_gid != users_gid, "Mail operator account is not separate")
+    for unit in ("volparossa-alpha-cooperative-browser.service", "volparossa-alpha-public-browser.service"):
+        observed = service_credentials(unit)
+        require(observed["Uid"] == (operator.pw_uid,) * 4 and observed["Gid"] == (operator.pw_gid,) * 4
+                and {operator.pw_gid} | set(observed["Groups"]) == {operator.pw_gid, users_gid},
+                "Mail native driver or broker is not the restricted operator")
+    observed_core = service_credentials("volparossa-alpha-agent@client.service")
+    require(observed_core["Uid"] == (core.pw_uid,) * 4, "Mail Core service is not the unprivileged agent")
+    socket = (work / "runtime-client/control/agent.sock").lstat()
+    require(stat.S_ISSOCK(socket.st_mode) and stat.S_IMODE(socket.st_mode) == 0o660
+            and (socket.st_uid, socket.st_gid) == (core.pw_uid, users_gid), "Mail Core socket policy differs")
+    socket = (work / "mail-ai-owner/public.sock").lstat()
+    require(stat.S_ISSOCK(socket.st_mode) and stat.S_IMODE(socket.st_mode) == 0o600
+            and (socket.st_uid, socket.st_gid) == (operator.pw_uid, operator.pw_gid),
+            "Mail operator socket is not owner-only")
+    require_eacces(nonmember, work / "runtime-client/control/agent.sock", "connect")
+    deferred = {"core_signer_denied", "core_passphrase_denied", "core_task_input_denied"}
+    return dict(version=1, **dict.fromkeys(MAIL_DESKTOP_RUNTIME_FIELDS - deferred, True))
+
+
+def desktop_owner_taskcheck(work, task, receipt):
+    operator, core = pwd.getpwnam(MAIL_OPERATOR), pwd.getpwnam("volparossa")
+    for key, path in (("core_signer_denied", work / "mail-ai-owner/identity.key"),
+                      ("core_passphrase_denied", work / "mail-ai-owner/passphrase"),
+                      ("core_task_input_denied", task / "input.txt")):
+        info = path.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_size > 0 and info.st_uid == operator.pw_uid
+                and stat.S_IMODE(info.st_mode) == 0o600, "Mail owner private file policy differs")
+        require_eacces(core, path, "open")
+        receipt[key] = True
+    check_desktop_owner(receipt, cleanup=False)
+    write(work / f"{MAIL_NAME}-desktop-owner.private", receipt)
+
+
+def closed_desktop_owner(work):
+    try:
+        receipt = read(work / f"{MAIL_NAME}-desktop-owner.private", 4096)
+        check_desktop_owner(receipt, cleanup=False)
+        return dict(state="valid", status=receipt)
+    except FileNotFoundError:
+        return dict(state="absent")
+    except (OSError, ValueError, KeyError, TypeError):
+        return dict(state="invalid")
+
+
+def desktop_owner_evidence(work):
+    observed = closed_desktop_owner(work)
+    require(observed["state"] == "valid", "Mail operator runtime evidence is missing")
+    for lookup in (pwd.getpwnam, grp.getgrnam):
+        try:
+            lookup(MAIL_OPERATOR)
+        except KeyError:
+            continue
+        raise ValueError("Mail operator account or group remains")
+    require(not os.path.lexists(work / "mail-ai-owner")
+            and not os.path.lexists(work / "mail-ai-owner/public.sock"), "Mail operator home or socket remains")
+    result = dict(observed["status"], **dict.fromkeys(MAIL_DESKTOP_CLEANUP_FIELDS, True))
+    check_desktop_owner(result)
+    return result
 
 
 def prepare_account_home(path, uid, gid):
@@ -509,7 +645,7 @@ def provision(work):
     context = source_excerpt(original)
     write(root / "input.json", dict(question=QUESTION, context=context, license="GPL-3.0-only"))
     write(root / "provision.json", selected)
-    if TRIAL:
+    if TRIAL and NAME != MAIL_NAME:
         check_discovered_provision(read(work / "agent-jobs-user/provision/provision-report.json"))
     print(json.dumps(dict(context_bytes=len(context.encode()), context_sha256=sha(context.encode()),
                          readme_sha256=sha(original), explicit_public_source=True, license="GPL-3.0-only",
@@ -538,6 +674,19 @@ def closed_status(path):
         return dict(state="invalid")
 
 
+def check_rpc_diagnostic(rpc):
+    if rpc is None:
+        return
+    require(type(rpc) is dict and rpc.get('category') in
+        ('exchange_unconfirmed', 'broker_rejected', 'receipt_validation')
+        and rpc.get('phase') in RPC_PHASES, 'invalid closed RPC diagnostic')
+    expected = {'category', 'phase'}
+    if rpc['category'] == 'broker_rejected':
+        expected.add('code')
+        require(rpc.get('code') in RPC_ERRORS, 'invalid closed broker code')
+    require(set(rpc) == expected, 'invalid closed RPC fields')
+
+
 def check_execution_diagnostic(value):
     require(type(value) is dict and type(value.get('version')) is int and value['version'] in (1, 2),
             'invalid closed coordinator version')
@@ -555,18 +704,8 @@ def check_execution_diagnostic(value):
         and receipt['terminal'] <= receipt['handles']
         and value['cleanup_confirmed'] == (value['local_cleanup_confirmed'] and receipt['confirmed']),
         'invalid closed receipt diagnostic')
-    def check_rpc(rpc, error):
-        if rpc is None:
-            return
-        require(type(rpc) is dict and rpc.get('category') in
-            ('exchange_unconfirmed', 'broker_rejected', 'receipt_validation')
-            and rpc.get('phase') in RPC_PHASES, 'invalid closed RPC diagnostic')
-        expected = {'category', 'phase'}
-        if rpc['category'] == 'broker_rejected':
-            expected.add('code')
-            require(rpc.get('code') in RPC_ERRORS, 'invalid closed broker code')
-        require(set(rpc) == expected and error == 'peer_rpc', 'invalid closed RPC fields')
-    check_rpc(value['rpc'], value['error_class'])
+    check_rpc_diagnostic(value['rpc'])
+    require(value['rpc'] is None or value['error_class'] == 'peer_rpc', 'RPC error class differs')
     if value['version'] == 2:
         require(all(value[name] is None or type(value[name]) is bool for name in ('execution_complete', 'answer_complete'))
                 and (value['answer_complete'] is not True or value['execution_complete'] is True),
@@ -578,7 +717,8 @@ def check_execution_diagnostic(value):
                 and recovery['terminal_persisted'] <= recovery['attempted']
                 and type(recovery['deadline_reached']) is bool and recovery['error'] in EXECUTION_ERRORS,
                 'invalid reconciliation observations')
-        check_rpc(recovery['rpc'], recovery['error'])
+        check_rpc_diagnostic(recovery['rpc'])
+        require(recovery['rpc'] is None or recovery['error'] == 'peer_rpc', 'RPC error class differs')
     return value
 
 
@@ -694,6 +834,51 @@ def closed_refinement(value):
         return dict(state="invalid")
 
 
+def closed_first_synthesis_attempt(document, synthesis, uid):
+    try:
+        level = synthesis['levels'][-1]
+        group = level['groups'][-1]
+        number, group_index = level['level'], group['group']
+        package = synthesis['pending_work']['package']
+        require(all(type(index) is int for index in (number, group_index, package))
+                and 1 <= number <= 16 and 0 <= group_index < 256 and 0 <= package < 64
+                and group['complete'] is False, 'invalid pending synthesis package')
+        directory = document
+        for component in ('synthesis', f'level-{number:02}-group-{group_index:04}', f'package-{package:04}',
+                          'work', 'package-0000', 'attempt-0000'):
+            directory /= component
+            info = directory.lstat()
+            require(stat.S_ISDIR(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o700 and info.st_uid == uid,
+                    'invalid synthesis attempt directory')
+        path = directory / 'result.json'
+        info = path.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 8 * 1048576
+                and stat.S_IMODE(info.st_mode) == 0o600 and info.st_uid == uid,
+                'invalid synthesis attempt report file')
+        report = read(path, 8 * 1048576)
+        require(type(report) is dict and type(report.get('version')) is int and report['version'] == 1
+                and report.get('operation') == 'compute_ready_queue', 'invalid synthesis attempt report')
+        jobs, unused = report['jobs'], report['never_submitted_rows']
+        require(type(jobs) is list and len(jobs) <= 64 and type(unused) is list and len(unused) <= 64,
+                'synthesis attempt report exceeds row bound')
+        unconfirmed = []
+        for job in jobs:
+            require(type(job) is dict and type(job.get('new_submission')) is bool, 'invalid attempted job')
+            if not job['new_submission'] or job.get('state') != 'unconfirmed':
+                continue
+            last, submit = job.get('diagnostic'), job.get('submit_exchange_diagnostic')
+            check_rpc_diagnostic(last)
+            check_rpc_diagnostic(submit)
+            require(submit is None or submit == dict(category='exchange_unconfirmed', phase='submit'),
+                    'invalid initial Submit diagnostic')
+            unconfirmed.append(dict(submit_exchange=submit, last=last))
+        return dict(state='valid', never_submitted_rows=len(unused), unconfirmed_new_handles=unconfirmed)
+    except FileNotFoundError:
+        return dict(state='absent')
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return dict(state='invalid')
+
+
 def closed_answer_diagnostic(task):
     """Project the original retained report, not the compact IPC answer or guessed failure text.
 
@@ -744,6 +929,9 @@ def closed_answer_diagnostic(task):
                 projected.append(dict(level=level["level"], answers=counts))
             status["synthesis"] = dict(state="valid" if known_reason else "incomplete",
                 reason=reason if known_reason else None, levels=projected)
+            if reason == "peer_work_pending":
+                status["synthesis"]["first_pending_package_attempt"] = closed_first_synthesis_attempt(
+                    document, synthesis, directory.st_uid)
             incomplete |= not known_reason
         return dict(state="incomplete" if incomplete else "valid", status=status)
     except FileNotFoundError:
@@ -936,7 +1124,7 @@ def diagnostic(work, browser_code, observer_code, baseline, rpc_query_code):
     JOBS["guest_work"](work)
     require(0 <= browser_code <= 255 and 0 <= observer_code <= 255, "invalid process exit status")
     root, state = paths(work)
-    application = (dict(mail_exit_status=browser_code) if NAME == MAIL_NAME else
+    application = (dict(mail_exit_status=browser_code, desktop_owner=closed_desktop_owner(work)) if NAME == MAIL_NAME else
                    dict(browser_exit_status=browser_code,
                         browser=closed_status(root / "build/cooperative-proof/browser-status.json")))
     write(work / f"{NAME}-diagnostic.json", dict(version=3,
@@ -1584,6 +1772,8 @@ def observe_inner(work, pid, progress, tracked, route_progress=None):
     observed, cancelled = tracked["observed"], tracked["cancelled"]
     first = None
     result = None
+    desktop_owner = None
+    desktop_owner_written = False
     while JOBS["alive"](owner) and time.monotonic() < deadline:
         route_progress()
         progress["phase"] = "awaiting_consent"
@@ -1593,6 +1783,8 @@ def observe_inner(work, pid, progress, tracked, route_progress=None):
             require(not task_roots(state)
                     and all(JOBS["worker_snapshot"](work, node, broker) is None for node, broker in brokers.items()),
                     "task executed before explicit public consent")
+            if NAME == MAIL_NAME:
+                desktop_owner = desktop_owner_precheck(work)
             progress["phase"] = "consent_authorization"
             route_progress("consent_authorized")
             authorize(output / "authorize.json", "allow_explicit_public_submit")
@@ -1605,6 +1797,10 @@ def observe_inner(work, pid, progress, tracked, route_progress=None):
             if first is None:
                 first = tasks[0]
             require(tasks[0] == first, "original task directory changed")
+            if NAME == MAIL_NAME and not desktop_owner_written and (first / "input.txt").exists():
+                require(desktop_owner is not None, "Mail operator pre-consent proof missing")
+                desktop_owner_taskcheck(work, first, desktop_owner)
+                desktop_owner_written = True
             progress["phase"] = "worker_scan"
             scan_workers(work, first / "document", layout, brokers, observed)
         if first and result is None and (output / "result-received.json").exists():
@@ -1629,6 +1825,7 @@ def observe_inner(work, pid, progress, tracked, route_progress=None):
     progress["phase"] = "completion_check"
     require(not JOBS["alive"](owner) and consent and result is not None and cancelled,
             "browser did not complete both real public tasks within fixture bound")
+    require(NAME != MAIL_NAME or desktop_owner_written, "Mail owner task access proof missing")
     progress["phase"] = "worker_cleanup_check"
     check_task_workers_ended([*observed.values(), *cancelled.values()])
     route_progress("workers_ended")
@@ -1760,6 +1957,8 @@ def check_mail_path(path, peers, layout):
 
 
 def check_evidence(value, revision, source_pins=None):
+    if "desktop_owner" in value:
+        check_desktop_owner(value["desktop_owner"])
     check_trial(value)
     check_trial(value["input"])
     check_trial(value["result"])
@@ -1871,6 +2070,7 @@ def evidence(work, revision):
             privacy={role: read(work / f"content-custody-fetch-privacy-{role}.json") for role in JOBS["CUSTODY"]["ROLES"]},
             control_privacy=read(work / "content-provider-custody-fetch-control.json")))
     if NAME == MAIL_NAME:
+        value["desktop_owner"] = desktop_owner_evidence(work)
         value["path"].update(initial_route=read(work / "agent-jobs-selection.json"),
                              route_coverage=read(work / f"{MAIL_NAME}-route-coverage.json", 65536))
         value["path"]["control_candidates"] = {

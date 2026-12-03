@@ -1671,6 +1671,9 @@ jobs:
             options=(--client mail)
           fi
           python3 -B tests/integration/agent-cooperative-browser.py "${options[@]}" report "$report" "$GITHUB_SHA"
+          if test "$VOLPAROSSA_ALPHA_SCENARIO" = agent-cooperative-mail; then
+            jq -e '.evidence.desktop_owner.version == 1' "$report" > /dev/null
+          fi
           test "$(sha256sum "$VOLPAROSSA_ALPHA_OUTPUT/host-state-before.json" | cut -d" " -f1)" = \
             "$(jq -r '.host_state.before_sha256' "$report")"
           test "$(sha256sum "$VOLPAROSSA_ALPHA_OUTPUT/host-state-after.json" | cut -d" " -f1)" = \

@@ -179,8 +179,9 @@ print_plan() {
             '  exact browser pins, bounded resources, closed exports and owned-state cleanup; no answer-quality claim.'
     elif [ "$scenario" = agent-cooperative-mail ]; then
         printf '%s\n' \
-            'Cooperative Mail: pinned Thunderbird with a loopback-only process and a same-owner Core socket;' \
-            '  explicit public consent, two discovered 360M peers, bounded refinement and live cancellation.'
+            'Cooperative Mail: create and retire one disposable desktop account and its private files;' \
+            '  pinned Thunderbird and the public compute service run under that account, separate from the network agent;' \
+            '  verify package-equivalent control socket permissions, two discovered peers and live cancellation.'
     elif [ "$scenario" = agent-cooperative-browser ]; then
         printf '%s\n' \
             'Cooperative-browser: real Gecko consent UI -> separate public IPC -> two actual 135M peers;' \

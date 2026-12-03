@@ -166,6 +166,32 @@ pub(super) struct Prepared {
     pub(super) dataset_json: String,
 }
 
+#[derive(Debug)]
+struct SubmitExchangeDiagnostic(RpcDiagnostic);
+
+impl std::fmt::Display for SubmitExchangeDiagnostic {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("compute_submit_exchange_unconfirmed")
+    }
+}
+
+fn retain_submit_exchange_diagnostic(
+    result: Result<rpc::JobStatus>,
+    diagnostic: Option<RpcDiagnostic>,
+) -> Result<rpc::JobStatus> {
+    match diagnostic.filter(|diagnostic| {
+        matches!(
+            diagnostic,
+            RpcDiagnostic::ExchangeUnconfirmed {
+                phase: RpcPhase::Submit
+            }
+        )
+    }) {
+        Some(diagnostic) => result.context(SubmitExchangeDiagnostic(diagnostic)),
+        None => result,
+    }
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "One bounded public batch retains handles across admission, cancellation and exact result joining"
@@ -378,11 +404,17 @@ pub(super) async fn execute(
     });
     let first = exchange(socket, &work.provider, submission).await;
     // A broken Submit reply is ambiguous; poll the same retained job, never submit a new ID.
-    let status = match first {
-        Ok(outcome) => Some(job_in_phase(outcome, &work.handle, RpcPhase::Submit)?),
-        Err(_) => None,
+    let (status, submit_exchange_diagnostic) = match first {
+        Ok(outcome) => (
+            Some(job_in_phase(outcome, &work.handle, RpcPhase::Submit)?),
+            None,
+        ),
+        Err(error) => (None, rpc_diagnostic(&error).copied()),
     };
-    follow_status(socket, &work.handle, &work.provider, status, cancelled).await
+    retain_submit_exchange_diagnostic(
+        follow_status(socket, &work.handle, &work.provider, status, cancelled).await,
+        submit_exchange_diagnostic,
+    )
 }
 
 /// Observe a previously persisted job without ever repeating its Submit.

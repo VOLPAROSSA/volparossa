@@ -289,7 +289,9 @@ agent_jobs_cleanup() {
     if [ "${agent_cooperative_code:-no}" = yes ]; then
         agent_cooperative_code_account_home_cleanup || return 1
     fi
-    if [ "${agent_cooperative_browser:-no}" = yes ]; then
+    if [ "${agent_cooperative_mail:-no}" = yes ]; then
+        mail_ai_owner_cleanup || return 1
+    elif [ "${agent_cooperative_browser:-no}" = yes ]; then
         python3 -B "$source_directory/tests/integration/agent-cooperative-browser.py" account-home-cleanup "$WORK" || return 1
     fi
     if [ "${agent_policy_assessment:-no}" = yes ]; then
@@ -302,9 +304,7 @@ agent_jobs_cleanup() {
     fi
 }
 
-agent_jobs_setup() {
-    PHASE=agent-jobs-source
-    jobs_source=$WORK/state-client/compute-source
+agent_jobs_prepare_publication() {
     install -d -o "$AGENT_UID" -g "$AGENT_GID" -m 0700 "$jobs_source"
     if [ "${agent_jobs_ready_queue:-no}" = yes ]; then
         agent_jobs_ready_queue_private source "$jobs_source" "$expected_commit" || fail JOBS_PUBLIC_SOURCE_FAILED
@@ -320,8 +320,15 @@ agent_jobs_setup() {
         >"$WORK/agent-jobs-publish.json" 2>"$WORK/agent-jobs-publish.err" || fail JOBS_PUBLICATION_FAILED
     jobs_publisher=$(jq -er '.publisher_key_hex' "$WORK/agent-jobs-publish.json")
     agent_jobs_private publication "$jobs_source" >"$WORK/agent-jobs-source.json" || fail JOBS_SOURCE_HASH_FAILED
+}
+
+agent_jobs_setup() {
+    PHASE=agent-jobs-source
+    jobs_source=$WORK/state-client/compute-source
     if [ "${agent_cooperative_mail:-no}" = yes ]; then
-        agent_cooperative_browser_provision
+        agent_cooperative_mail_prepare
+    else
+        agent_jobs_prepare_publication
     fi
     if [ "${agent_cooperative_browser_discovered:-no}" = yes ]; then
         # Unlike the full A01 scenario, agent-jobs skips its discovery barrier.

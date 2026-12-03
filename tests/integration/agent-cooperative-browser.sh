@@ -106,32 +106,71 @@ agent_cooperative_browser_provision() {
     cooperative_root=$jobs_root/browser
     cooperative_state=$jobs_source/public-browser
     cooperative_socket=$jobs_source/public.sock
+    cooperative_uid=$AGENT_UID
+    cooperative_gid=$AGENT_GID
+    cooperative_user=volparossa
+    cooperative_group=volparossa
+    cooperative_data=$jobs_source
     for cooperative_file in agent-cooperative-browser.py agent-cooperative-browser-pins.json \
         agent-private-task-browser-pins.json agent-public-document-smoke.py agent-document-synthesis.py; do
         install -o root -g root -m 0555 "$source_directory/tests/integration/$cooperative_file" "$WORK/bin/$cooperative_file"
     done
     set --
     if [ "$cooperative_proof_name" = agent-cooperative-mail ]; then
+        cooperative_root=$mail_ai_home/browser
+        cooperative_state=$mail_ai_home/tasks
+        cooperative_socket=$mail_ai_home/public.sock
+        cooperative_uid=$mail_ai_uid
+        cooperative_gid=$mail_ai_gid
+        cooperative_user=$mail_ai_account
+        cooperative_group=$mail_ai_account
+        cooperative_data=$mail_ai_home
         install -o root -g root -m 0444 "$source_directory/tests/integration/agent-cooperative-mail-pins.json" \
             "$WORK/bin/agent-cooperative-mail-pins.json"
-        set -- --client mail
-    elif [ "${agent_cooperative_browser_discovered:-no}" = yes ]; then
-        set -- --trial discovered-360m
+        mail_ai_as_owner python3 -B "$WORK/bin/agent-cooperative-browser.py" --client mail provision "$WORK" \
+            >"$WORK/$cooperative_proof_name-input.json" || fail COOPERATIVE_BROWSER_PROVISION_FAILED
+    else
+        if [ "${agent_cooperative_browser_discovered:-no}" = yes ]; then
+            set -- --trial discovered-360m
+        fi
+        setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups \
+            --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
+            -- python3 -B "$WORK/bin/agent-cooperative-browser.py" "$@" provision "$WORK" \
+            >"$WORK/$cooperative_proof_name-input.json" || fail COOPERATIVE_BROWSER_PROVISION_FAILED
     fi
-    setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups \
-        --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
-        -- python3 -B "$WORK/bin/agent-cooperative-browser.py" "$@" provision "$WORK" \
-        >"$WORK/$cooperative_proof_name-input.json" || fail COOPERATIVE_BROWSER_PROVISION_FAILED
     install -m 0600 "$cooperative_root/provision.json" "$WORK/$cooperative_proof_name-provision.json"
     for cooperative_part in venv model; do
         cooperative_name=document-model
         [ "$cooperative_part" != venv ] || cooperative_name=document-runtime
-        setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups \
-            --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
-            -- cp --archive --reflink=auto -- "$jobs_root/provision/$cooperative_part" "$jobs_source/$cooperative_name" \
-            || fail COOPERATIVE_BROWSER_OWNER_MODEL_FAILED
+        if [ "$cooperative_proof_name" = agent-cooperative-mail ]; then
+            cooperative_copy=$cooperative_data/$cooperative_name
+            [ ! -e "$cooperative_copy" ] && [ ! -L "$cooperative_copy" ] \
+                && cp --archive --reflink=auto -- "$jobs_root/provision/$cooperative_part" "$cooperative_copy" \
+                && chown -hR -- "$cooperative_uid:$cooperative_gid" "$cooperative_copy" \
+                || fail COOPERATIVE_BROWSER_OWNER_MODEL_FAILED
+        else
+            setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups \
+                --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
+                -- cp --archive --reflink=auto -- "$jobs_root/provision/$cooperative_part" "$jobs_source/$cooperative_name" \
+                || fail COOPERATIVE_BROWSER_OWNER_MODEL_FAILED
+        fi
     done
-    install -d -o "$AGENT_UID" -g "$AGENT_GID" -m 0700 "$cooperative_state"
+    install -d -o "$cooperative_uid" -g "$cooperative_gid" -m 0700 "$cooperative_state"
+}
+
+agent_cooperative_mail_prepare() {
+    PHASE=agent-cooperative-mail-owner-signer
+    mail_ai_as_owner sh -ec 'umask 077; set -C; head -c 48 /dev/urandom | base64 >"$1"' \
+        sh "$mail_ai_home/passphrase" || fail COOPERATIVE_MAIL_OWNER_SIGNER_FAILED
+    mail_ai_as_owner "$binary_directory/volparossa" init --identity "$mail_ai_home/identity.key" \
+        --passphrase-file "$mail_ai_home/passphrase" \
+        >"$WORK/agent-cooperative-mail-owner-init.private" || fail COOPERATIVE_MAIL_OWNER_SIGNER_FAILED
+    mail_ai_as_owner "$binary_directory/volparossa" content recipient-key --identity "$mail_ai_home/identity.key" \
+        --passphrase-file "$mail_ai_home/passphrase" \
+        >"$WORK/agent-cooperative-mail-owner-key.private" || fail COOPERATIVE_MAIL_OWNER_SIGNER_FAILED
+    jobs_publisher=$(jq -er '.identity_public_key_hex | select(test("^[0-9a-f]{64}$"))' \
+        "$WORK/agent-cooperative-mail-owner-key.private") || fail COOPERATIVE_MAIL_OWNER_SIGNER_FAILED
+    agent_cooperative_browser_provision
 }
 
 agent_cooperative_browser_run() {
@@ -149,23 +188,28 @@ agent_cooperative_browser_run() {
     if [ "${agent_cooperative_browser_discovered:-no}" = yes ]; then
         set -- --model-profile smollm2-360m-v1 --discover-peers --refine-incomplete --refinement-levels 4
     fi
+    cooperative_network=NetworkNamespacePath=/run/netns/$CLIENT
+    if [ "$cooperative_proof_name" = agent-cooperative-mail ]; then
+        cooperative_network=PrivateNetwork=yes
+        cooperative_hidden="$cooperative_hidden $WORK/state-client $WORK/credential-client"
+    fi
     PHASE=$cooperative_proof_name-service
     systemd-run --no-block --unit="$cooperative_unit" --slice=system.slice --service-type=exec \
         --property=CollectMode=inactive --property=Restart=no --property=UMask=0077 \
-        --property=User=volparossa --property=Group=volparossa --property=NoNewPrivileges=yes \
+        --property="User=$cooperative_user" --property="Group=$cooperative_group" --property=NoNewPrivileges=yes \
         --property=CapabilityBoundingSet= --property=AmbientCapabilities= \
-        --property="NetworkNamespacePath=/run/netns/$CLIENT" \
+        --property="$cooperative_network" \
         --property=PrivateMounts=yes --property=PrivateTmp=yes --property=PrivateDevices=yes \
         --property=ProtectSystem=strict --property=ProtectHome=yes \
-        --property="ReadWritePaths=$jobs_source" --property="InaccessiblePaths=$cooperative_hidden" \
+        --property="ReadWritePaths=$cooperative_data" --property="InaccessiblePaths=$cooperative_hidden" \
         --property=KillMode=control-group --property=TimeoutStopSec=20s --property=RuntimeMaxSec=2700s \
         --property="StandardOutput=append:$WORK/$cooperative_proof_name-service.log" \
         --property="StandardError=append:$WORK/$cooperative_proof_name-service.err" \
         -- "$binary_directory/volparossa" --control-socket "$WORK/runtime-client/control/agent.sock" \
         compute public-serve --socket "$cooperative_socket" --state-parent "$cooperative_state" \
-        --runtime-root "$jobs_source/document-runtime" --model-root "$jobs_source/document-model" \
-        "$@" --identity "$jobs_source/identity.key" \
-        --passphrase-file "$jobs_source/passphrase" --publisher-key "$jobs_publisher" \
+        --runtime-root "$cooperative_data/document-runtime" --model-root "$cooperative_data/document-model" \
+        "$@" --identity "$cooperative_data/identity.key" \
+        --passphrase-file "$cooperative_data/passphrase" --publisher-key "$jobs_publisher" \
         --max-seconds 600 --max-task-seconds 2400 --threads 2 --execute \
         || fail COOPERATIVE_BROWSER_SERVICE_FAILED
     cooperative_attempt=0
@@ -174,12 +218,13 @@ agent_cooperative_browser_run() {
         [ "$cooperative_attempt" -le 100 ] || fail COOPERATIVE_BROWSER_SOCKET_UNAVAILABLE
         sleep 0.1
     done
-    [ "$(stat -Lc '%a:%u' "$cooperative_socket")" = "600:$AGENT_UID" ] || fail COOPERATIVE_BROWSER_SOCKET_AUTHORITY
+    [ "$(stat -Lc '%a:%u' "$cooperative_socket")" = "600:$cooperative_uid" ] || fail COOPERATIVE_BROWSER_SOCKET_AUTHORITY
     PHASE=$cooperative_proof_name-panel
     content_custody_phase_start fetch
     if [ "$cooperative_proof_name" = agent-cooperative-mail ]; then
         set -- --pipe --property=PrivateNetwork=yes --property=PrivateTmp=yes --property=ProtectHome=yes \
             --property=ProtectSystem=strict --property="ReadWritePaths=$cooperative_root/build/cooperative-proof" \
+            --property="InaccessiblePaths=$cooperative_data/identity.key $cooperative_data/passphrase" \
             -- python3 -B "$cooperative_root/tests/public_ai_thunderbird.py" \
             --archive "$cooperative_root/thunderbird.tar.xz" --xpi "$cooperative_root/build/volparossa-public-ai.xpi" \
             --core-socket "$cooperative_socket" --public-fixture "$cooperative_root/input.json" \
@@ -196,7 +241,8 @@ agent_cooperative_browser_run() {
     [ "$(unit_load_state "$cooperative_driver_unit")" = not-found ] || fail COOPERATIVE_BROWSER_DRIVER_COLLISION
     jobs_units="$jobs_units $cooperative_driver_unit"
     timeout --signal=INT --kill-after=15s 2520s systemd-run --quiet --wait --collect \
-        --unit="$cooperative_driver_unit" --service-type=exec --property=User=volparossa --property=Group=volparossa \
+        --unit="$cooperative_driver_unit" --service-type=exec \
+        --property="User=$cooperative_user" --property="Group=$cooperative_group" \
         --property=SetLoginEnvironment=yes --property=NoNewPrivileges=yes --property=UMask=0077 \
         --property=CapabilityBoundingSet= --property=AmbientCapabilities= --property=KillMode=control-group \
         --property=TimeoutStopSec=20s --property=RuntimeMaxSec=2520s \
