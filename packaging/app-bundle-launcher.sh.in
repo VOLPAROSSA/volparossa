@@ -3,9 +3,9 @@
 set -eu
 directory=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 set -- "$directory/volparossa-app-install" "$directory" --manifest-sha256 '@MANIFEST_SHA256@' "$@"
-case $# in
-    4) exec "$@" ;;
-    5) [ "$5" = --install ] || exit 64 ;;
+case "$#:${5-}:${6-}" in
+    4::|5:--upgrade:) exec "$@" ;;
+    5:--install:|6:--upgrade:--install|6:--install:--upgrade) ;;
     *) exit 64 ;;
 esac
 if [ "$(id -u)" -eq 0 ]; then

@@ -107,6 +107,19 @@ channel before handing it to users. After extracting it, `installer/install`
 previews the transaction and `installer/install --install` requests elevation
 only for the Debian package transaction.
 
+For an authenticated newer version of an installed app, close the app first.
+The upgrade requires the already installed compatible Core. It applies only
+the app archive and leaves existing Core and other packages in place.
+
+```sh
+./installer/install --upgrade
+./installer/install --upgrade --install
+```
+
+The first command previews the changes. The second requires administrator
+authorization. Running it again after success reports the installed version.
+An older application package is refused.
+
 ## Building the packages
 
 Both builders use the workspace version and the same Debian revision from

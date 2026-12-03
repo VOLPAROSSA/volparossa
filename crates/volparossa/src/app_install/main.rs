@@ -35,9 +35,44 @@ struct Args {
     install: bool,
     #[arg(
         long,
+        requires = "bundle",
+        help = "Select a newer authorized version of the installed app and retain Core"
+    )]
+    upgrade: bool,
+    #[arg(
+        long,
         help = "Report installed Core compatibility as JSON without modifying the system"
     )]
     check_core: bool,
+}
+
+enum AppChange {
+    Install,
+    Keep,
+    Upgrade,
+}
+
+fn select_app(
+    installed: &PackageState,
+    candidate: &debian::Package,
+    upgrade: bool,
+) -> Result<AppChange> {
+    let PackageState::Installed(current) = installed else {
+        ensure!(!upgrade, "no application is installed to upgrade");
+        return Ok(AppChange::Install);
+    };
+    if current.version == candidate.version {
+        return Ok(AppChange::Keep);
+    }
+    ensure!(
+        upgrade,
+        "a different application version is installed; preview an explicit --upgrade"
+    );
+    ensure!(
+        debian::newer_version(&candidate.version, &current.version)?,
+        "the authorized application package must be newer than the installed version"
+    );
+    Ok(AppChange::Upgrade)
 }
 
 enum CoreSelection {
@@ -137,10 +172,11 @@ fn main() -> Result<()> {
         "application package does not declare the shared Core contract"
     );
     let mut transaction = Transaction::inspect(bundle.app_name().to_owned())?;
-    if let PackageState::Installed(app) = &transaction.app {
+    let change = select_app(&transaction.app, &app_package, args.upgrade)?;
+    if args.upgrade {
         ensure!(
-            app.version == app_package.version,
-            "a different application version is installed; use the application update process"
+            matches!(transaction.core, PackageState::Installed(_)),
+            "an application upgrade requires the already installed compatible Core"
         );
     }
     let core = select_core(&bundle, &transaction)?;
@@ -148,11 +184,16 @@ fn main() -> Result<()> {
         CoreSelection::Install { version, .. } => eprintln!("Core {version} will be installed"),
         CoreSelection::Reuse { version } => eprintln!("Core {version} will be reused"),
     }
+    if args.upgrade && matches!(change, AppChange::Keep) {
+        eprintln!("Application {} is already installed", app_package.version);
+        return Ok(());
+    }
+    let upgrade = matches!(change, AppChange::Upgrade);
     let mut archives = core.arguments();
     archives.push(app.clone());
     let guard = if args.install {
         let mut required = Vec::new();
-        if matches!(transaction.app, PackageState::Absent) {
+        if !matches!(change, AppChange::Keep) {
             required.push(app);
         }
         if let CoreSelection::Install { core, dns, .. } = &core {
@@ -161,11 +202,11 @@ fn main() -> Result<()> {
                 required.push(dns.clone());
             }
         }
-        Some(transaction.write_guard(bundle.staging(), required)?)
+        Some(transaction.write_guard(bundle.staging(), required, upgrade)?)
     } else {
         None
     };
-    debian::apt(&archives, guard)?;
+    debian::apt(&archives, guard, upgrade)?;
     if args.install {
         let installed = debian::installed(CORE)?;
         let worker = debian::installed(DNS)?;
