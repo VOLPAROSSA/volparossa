@@ -15,6 +15,8 @@ image_path=
 mpquic_path=
 package_path=
 paired_mail_bundle=
+shared_mail_bundle=
+shared_mail_sha256=
 mail_update_runtime=
 mail_update_runtime_sha256=
 mail_scheduled_app=
@@ -79,6 +81,7 @@ usage() {
         '         --image PATH --mpquic PATH --package PATH --output DIRECTORY' \
         '         --expected-commit SHA [--scenario alpha|datapath|reciprocity|reciprocity-private-dns|local-link|mixed-link|mpquic-growth|mptcp-growth|mptcp-refill|sharing|download-sharing|wifi-mesh|transaction-abci|wifi-link|uplink-link|crash-recovery|content|content-message|content-https|content-provider|protected-quote|private-storage-peer|private-storage-replicas|signal-backup|signal-backup-fragments|signal-mailbox|private-storage-handoff|private-storage-fragments|private-storage-maintenance|image-snapshot|cloud-private-file|cloud-private-upload|content-custody|content-repair|content-replication|content-mailbox|paired-mail|paired-mail-peers|dns-cache|agent-training|agent-owner-priority|agent-owner-cancel|speech-recognition|agent-private-task|agent-private-code|agent-private-conversation|agent-native-coding|agent-native-editor|agent-private-browser|browser-network|agent-reasoning|agent-artifact|agent-train-cycle|agent-train-loop|agent-artifact-quarantine|agent-jobs|agent-jobs-loss|agent-jobs-follow|agent-jobs-peer-recovery|agent-jobs-ready-queue|agent-jobs-package-queue|agent-public-task|agent-public-document|agent-cooperative-browser|agent-cooperative-browser-discovered|agent-cooperative-mail|agent-cooperative-code|agent-cooperative-code-proposal|agent-public-collection|agent-public-network-sources|agent-task-graph|agent-ready-dag|agent-model-planning|agent-model-task-graph|agent-successor-serving|agent-active-recovery|agent-adapter-aggregation|agent-autonomous-aggregation|agent-policy-assessment]' \
         '       paired-mail and paired-mail-peers also require --paired-mail-bundle PATH for its source-bound native Mail runtime.' \
+        '       alpha accepts --shared-mail-bundle PATH SHA256 to verify packaged Mail attachment.' \
         '       content-custody accepts --mail-update-runtime PATH --mail-update-runtime-sha256 SHA256 for the bound Mail trial.' \
         '       Add --mail-scheduled-app PATH --mail-scheduled-app-sha256 SHA256 for the user-timer trial.' \
         '       --package is required only for alpha; --mpquic is unnecessary for standalone Wi-Fi/model/private-browser/transaction-TEST proofs.' \
@@ -701,6 +704,15 @@ while [ "$#" -gt 0 ]; do
             paired_mail_bundle=$2
             shift
             ;;
+        --shared-mail-bundle)
+            if [ "$#" -lt 3 ] || [ -n "$shared_mail_bundle" ] || [ -z "$2" ] || [ -z "$3" ]; then
+                usage >&2
+                exit 64
+            fi
+            shared_mail_bundle=$2
+            shared_mail_sha256=$3
+            shift 2
+            ;;
         --mail-update-runtime)
             if [ "$#" -lt 2 ] || [ -n "$mail_update_runtime" ] || [ -z "$2" ]; then usage >&2; exit 64; fi
             mail_update_runtime=$2
@@ -768,6 +780,15 @@ if [ "$cloud_owner_resume" = yes ] && [ "$scenario" != cloud-private-upload ]; t
 fi
 if [ -n "$bank_sha256" ]; then
     [ "$mode" = execute ] && [ "$scenario" = transaction-abci ] || exit 64
+fi
+if [ -n "$shared_mail_bundle" ]; then
+    [ "$mode" = execute ] && [ "$scenario" = alpha ] || exit 64
+    case $shared_mail_bundle in /*) ;; *) exit 64 ;; esac
+    case $shared_mail_sha256 in *[!0-9a-f]*) exit 64 ;; esac
+    [ "${#shared_mail_sha256}" -eq 64 ] || exit 64
+    [ -s "$shared_mail_bundle" ] && [ -f "$shared_mail_bundle" ] && [ ! -L "$shared_mail_bundle" ] || exit 64
+    [ "$(readlink -f -- "$shared_mail_bundle")" = "$shared_mail_bundle" ] || exit 64
+    [ "$(stat -Lc '%s' "$shared_mail_bundle")" -le 536870912 ] || exit 64
 fi
 if [ -n "$mail_update_runtime$mail_update_runtime_sha256" ]; then
     [ "$mode" = execute ] && [ "$scenario" = content-custody ] || exit 64
@@ -1218,6 +1239,12 @@ git -C "$REPOSITORY" archive --format=tar --prefix=source/ "$expected_commit" \
 [ "$(stat -Lc '%s' "$SOURCE_ARCHIVE")" -gt 0 ] || exit 69
 [ "$(stat -Lc '%s' "$SOURCE_ARCHIVE")" -le 536870912 ] || exit 69
 SOURCE_SHA256=$(sha256sum "$SOURCE_ARCHIVE" | awk '{ print $1 }')
+if [ -n "$shared_mail_bundle" ]; then
+    SHARED_MAIL_BUNDLE=$RUN_DIRECTORY/shared-mail.tar.gz
+    install -m 0600 "$shared_mail_bundle" "$SHARED_MAIL_BUNDLE"
+    [ "$(stat -Lc '%s' "$SHARED_MAIL_BUNDLE")" -le 536870912 ] || exit 64
+    printf '%s  %s\n' "$shared_mail_sha256" "$SHARED_MAIL_BUNDLE" | sha256sum --check --strict -
+fi
 MAIL_UPDATE_ARCHIVE_SHA256=none
 MAIL_SCHEDULED_APP_SHA256=none
 if [ -n "$mail_update_runtime" ]; then
@@ -2330,6 +2357,7 @@ code_archive_sha256=none
 code_manifest_sha256=none
 mail_update_archive_sha256=none
 mail_scheduled_app_sha256=none
+shared_mail_sha256=none
 mail_update_profile=staging
 browser_filter_archive_sha256=none
 browser_filter_manifest_sha256=none
@@ -2342,6 +2370,17 @@ image_handoff_sha256=
 image_receipt_sha256=
 image_revision=
 case $scenario in
+    alpha)
+        case $# in
+            5) ;;
+            6)
+                shared_mail_sha256=$6
+                case $shared_mail_sha256 in ''|*[!0-9a-f]*) exit 64 ;; esac
+                [ "${#shared_mail_sha256}" -eq 64 ] || exit 64
+                ;;
+            *) exit 64 ;;
+        esac
+        ;;
     content-repair)
         case $# in
             5) ;;
@@ -2946,10 +2985,15 @@ if [ "$scenario" = alpha ]; then
     if [ "$private_dns_status" -eq 0 ]; then
         package_stdout=/home/vpci/package-lifecycle.stdout
         package_stderr=/home/vpci/package-lifecycle.stderr
+        set --
+        if [ "$shared_mail_sha256" != none ]; then
+            set -- --mail-bundle /home/vpci/shared-mail.tar.gz "$shared_mail_sha256"
+        fi
         sudo -n -- ./tests/packaging/debian13-package-lifecycle.sh \
             --execute --yes \
             --package /home/vpci/volparossa.deb \
             --output "$package_output" \
+            "$@" \
             >"$package_stdout" 2>"$package_stderr" || package_status=$?
         mv -- "$package_stdout" "$package_output/runner.stdout"
         mv -- "$package_stderr" "$package_output/runner.stderr"
@@ -3364,6 +3408,7 @@ done
 [ "$ssh_attempt" -lt 240 ] || { tail -c 131072 "$CONSOLE" >&2; exit 1; }
 ssh_base sudo -n cloud-init status --wait >/dev/null
 scp_to "$SOURCE_ARCHIVE" /home/vpci/source.tar.gz
+if [ -n "$shared_mail_bundle" ]; then scp_to "$SHARED_MAIL_BUNDLE" /home/vpci/shared-mail.tar.gz; fi
 if [ -n "$mail_update_runtime" ]; then scp_to "$MAIL_UPDATE_ARCHIVE" /home/vpci/mail-update-runtime.tar; fi
 if [ -n "$mail_scheduled_app" ]; then scp_to "$MAIL_SCHEDULED_APP" /home/vpci/mail-scheduled-app.tar.gz; fi
 if [ "$scenario" = paired-mail ] || [ "$scenario" = paired-mail-peers ]; then scp_to "$paired_mail_bundle" /home/vpci/paired-mail-transfer.tar; fi
@@ -3510,6 +3555,12 @@ case $scenario in
             ssh_bounded "$driver_time_bound" /home/vpci/guest-driver.sh "$expected_commit" "$SOURCE_SHA256" \
                 "$MPQUIC_SHA256" "$PACKAGE_SHA256" "$scenario"
         fi
+        ;;
+    alpha)
+        set --
+        [ -z "$shared_mail_bundle" ] || set -- "$shared_mail_sha256"
+        ssh_bounded "$driver_time_bound" /home/vpci/guest-driver.sh "$expected_commit" "$SOURCE_SHA256" \
+            "$MPQUIC_SHA256" "$PACKAGE_SHA256" "$scenario" "$@"
         ;;
     content-custody)
         set --

@@ -99,6 +99,10 @@ on:
         description: Exact reviewed VOLPAROSSA Image commit for image-immich
         type: string
         default: ''
+      mail_shared_attachment:
+        description: In alpha, attach the already tested Mail package to the running Core
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -208,8 +212,12 @@ jobs:
           ref: ${{ github.sha }}
 
       - name: Bind exact source revision
+        env:
+          MAIL_SHARED_ATTACHMENT: ${{ inputs.mail_shared_attachment }}
+          REQUESTED_SCENARIO: ${{ inputs.scenario }}
         run: |
           set -euo pipefail
+          if [[ $MAIL_SHARED_ATTACHMENT == true ]]; then test "$REQUESTED_SCENARIO" = alpha; fi
           test "$(git rev-parse 'HEAD^{commit}')" = "$GITHUB_SHA"
           test -z "$(git status --short --untracked-files=all)"
           test -x tests/integration/kvm-alpha-topology.sh
@@ -631,6 +639,18 @@ jobs:
           qemu-system-x86_64 -accel help | grep -Fx kvm
           printf 'VOLPAROSSA_KVM_GID=%s\n' "$kvm_gid" >>"$GITHUB_ENV"
 
+      - name: Retrieve the original tested Mail installer
+        if: inputs.scenario == 'alpha' && inputs.mail_shared_attachment
+        id: mail_shared_bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          record=tests/packaging/mail-live-attachment-pins.json
+          python3 -B tests/packaging/original-actions-artifacts.py "$record" "$RUNNER_TEMP/shared-mail-bundle"
+          digest=$(jq -er '.[0].files["volparossa-mail-debian13-amd64.tar.gz"].sha256' "$record")
+          printf 'archive_sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
       - name: Download and verify pinned Debian 13 image
         run: |
           set -euo pipefail
@@ -670,6 +690,7 @@ jobs:
           MAIL_UPDATE_REQUESTED: ${{ contains(fromJSON('["content-custody-mail-update","content-custody-mail-scheduled"]'), inputs.scenario) }}
           MAIL_UPDATE_ARCHIVE_SHA256: ${{ steps.mail_update_runtime.outputs.archive_sha256 }}
           MAIL_SCHEDULED_APP_SHA256: ${{ steps.mail_scheduled_app.outputs.archive_sha256 }}
+          MAIL_SHARED_ATTACHMENT_SHA256: ${{ steps.mail_shared_bundle.outputs.archive_sha256 }}
         run: |
           set -euo pipefail
           runner_uid=$(id -u)
@@ -716,6 +737,9 @@ jobs:
           fi
           if test "$VOLPAROSSA_ALPHA_SCENARIO" = alpha; then
             package_args=(--package "$VOLPAROSSA_ALPHA_PACKAGE")
+            if [[ -n $MAIL_SHARED_ATTACHMENT_SHA256 ]]; then
+              package_args+=(--shared-mail-bundle "$RUNNER_TEMP/shared-mail-bundle/mail.tar.gz" "$MAIL_SHARED_ATTACHMENT_SHA256")
+            fi
           fi
           set +e
           sudo -n -- /usr/bin/setpriv \
@@ -2904,6 +2928,20 @@ jobs:
             "$VOLPAROSSA_ALPHA_OUTPUT/package/doctor-before-upgrade.json" >/dev/null
           jq -e 'all(.checks[]; .status != "fail")' \
             "$VOLPAROSSA_ALPHA_OUTPUT/package/doctor-after-upgrade.json" >/dev/null
+
+      - name: Verify live Mail attachment against the staged archive
+        if: inputs.scenario == 'alpha' && inputs.mail_shared_attachment
+        env:
+          MAIL_SHARED_ATTACHMENT_SHA256: ${{ steps.mail_shared_bundle.outputs.archive_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ $MAIL_SHARED_ATTACHMENT_SHA256 =~ ^[0-9a-f]{64}$ ]]
+          core=$(jq -er '.package.version' "$VOLPAROSSA_ALPHA_OUTPUT/package/package-lifecycle.json")
+          jq -e --arg digest "$MAIL_SHARED_ATTACHMENT_SHA256" --arg core "$core" '
+            . == {schema_version:1, archive_sha256:$digest, core:$core, mail:"0.1.7-1",
+             attachment:true, unauthorized_owner_denied:true, network_connected:false,
+             private_config:true, core_preserved:true, cleanup:true}
+          ' "$VOLPAROSSA_ALPHA_OUTPUT/package/mail-live-attachment.json" >/dev/null
 
       - name: Verify the downloadable package against the guest checksum
         if: inputs.scenario == 'alpha'
