@@ -196,10 +196,12 @@ expect_status 64 "$REPOSITORY_DIRECTORY/tests/netns/run-benchmarks.sh" --preview
 expect_status 0 "$REPOSITORY_DIRECTORY/packaging/build-deb.sh" --preview
 grep -F 'PREVIEW ONLY: no build or package output was written.' "$LAST_OUTPUT" >/dev/null
 blocked_package_root=$TEMPORARY_DIRECTORY/blocked-package
-/bin/mkdir "$blocked_package_root" "$blocked_package_root/packaging"
+/bin/mkdir -p "$blocked_package_root/packaging/debian"
 /bin/cp "$REPOSITORY_DIRECTORY/Cargo.toml" "$blocked_package_root/Cargo.toml"
 /bin/cp "$REPOSITORY_DIRECTORY/packaging/build-deb.sh" \
     "$blocked_package_root/packaging/build-deb.sh"
+/bin/cp "$REPOSITORY_DIRECTORY/packaging/debian/version.sh" \
+    "$REPOSITORY_DIRECTORY/packaging/debian/revision" "$blocked_package_root/packaging/debian/"
 expect_status 77 "$blocked_package_root/packaging/build-deb.sh" --build
 grep -F 'BLOCKED: reviewed native launcher is absent:' "$LAST_ERROR" >/dev/null
 
