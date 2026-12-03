@@ -34,7 +34,7 @@ anyhow = "1.0.98"
 argon2 = "0.5.3"
 async-trait = "0.1.88"
 axum = { version = "0.8.4", default-features = false, features = ["http1", "json", "tokio"] }
-base64 = "0.22.1"
+base64 = "0.23.1"
 bitflags = { version = "2.9.1", features = ["serde"] }
 blake3 = "1.8.2"
 bytes = { version = "1.10.1", features = ["serde"] }
