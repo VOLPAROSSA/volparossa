@@ -14,10 +14,18 @@ Core binaries and package versions. The Mail owner obtained the installed Core
 version and the expected request for explicit operator access.
 [Installer archive and transcript](https://github.com/VOLPAROSSA/volparossa/actions/runs/47130893927/attempts/1)
 
+Core `2ecee8bf` then installed the actual Cloud package at `d29e5da3` through
+the same bootstrap after Mail. The Cloud installer ran without its bundled
+Core archives. The Cloud CLI launched under an ordinary account. After Cloud
+removal, the Core pair and Mail retained their installed versions and the
+recorded executable hashes matched.
+[Cloud producer](https://github.com/VOLPAROSSA/volparossa-cloud/actions/runs/47134280072/attempts/1)
+· [Mail then Cloud installation and transcript](https://github.com/VOLPAROSSA/volparossa/actions/runs/47134887926/attempts/1)
+
 The separate KVM lifecycle at `0e79f937` installed and removed two dependency
 fixtures while preserving the running Core agent and its identity. Native Mail
-profile setup, attachment of the packaged app to the live service, reuse by a
-packaged Cloud application and an authorized release each need separate evidence.
+profile setup, attachment of each packaged app to the live service and an
+authorized release each need separate evidence.
 [Core KVM lifecycle](https://github.com/VOLPAROSSA/volparossa/actions/runs/47119808989/attempts/1)
 
 ## Mail Linux and public AI
