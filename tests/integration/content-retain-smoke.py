@@ -385,7 +385,7 @@ def build_evidence(work):
     evidence["providers"] = {node: {label: read(work / f"content-custody-{node}-{label}.json")
                                     for label in ("empty", "stop")} for node in NODES}
     phase_names = ["initial", "replacement", "fetch"]
-    if (work / "content-custody-mail-update.json").is_file():
+    if any((work / f"content-custody-mail-{variant}.json").is_file() for variant in ("update", "scheduled")):
         phase_names.append("mail-update")
     evidence["phases"] = {name: dict(selected_route=read(work / f"content-custody-{name}-live-selection.json"),
         privacy={role: read(work / f"content-custody-{name}-privacy-{role}.json") for role in C["ROLES"]},

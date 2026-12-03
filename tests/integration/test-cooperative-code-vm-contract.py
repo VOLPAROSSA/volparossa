@@ -20,7 +20,7 @@ exec(compile(COLLECTOR, str(RUNNER) + ":diagnostics", "exec"), MODULE)
 CODE = runpy.run_path(str(HERE / "agent-cooperative-code.py"))
 
 
-def selected_topology_argv(scenario, *, mail_update=False):
+def selected_topology_argv(scenario, *, mail_update=None):
     """Run the actual selector with sudo intercepted, no VM or guest file writes."""
     marker = "topology_scenario=alpha\n"
     selector = marker + DRIVER.split(marker, 1)[1].split("\ntopology_status=$?\n", 1)[0]
@@ -31,8 +31,10 @@ def selected_topology_argv(scenario, *, mail_update=False):
         selector = selector.replace(original, "/dev/null")
     mail_fixture = (
         "mail_update_archive_sha256=" + "e" * 64,
+        "mail_update_profile=" + mail_update,
         "python3() { "
-        '[ "$*" = "-I -B tests/integration/mail-update-runtime.py revision" ] && '
+        f'[ "$*" = "-I -B tests/integration/mail-update-runtime.py revision'
+        f'{"" if mail_update == "staging" else " --profile scheduled"}" ] && '
         f"printf '%s\\n' {'c' * 40}; }}",
     ) if mail_update else ()
     script = "\n".join(("set -eu", 'scenario=$1', "expected_commit=" + "a" * 40,
@@ -63,10 +65,14 @@ class CooperativeCodeVm(unittest.TestCase):
                      *common_topology_args(scenario)])
 
     def test_guest_passes_mail_update_only_for_explicit_custody_runtime(self):
-        self.assertEqual(selected_topology_argv("content-custody", mail_update=True),
+        self.assertEqual(selected_topology_argv("content-custody", mail_update="staging"),
             ["-n", "--", "env", "MAIL_UPDATE_CUSTODY=yes", "MAIL_UPDATE_REVISION=" + "c" * 40,
              "./tests/integration/kvm-alpha-topology.sh", *common_topology_args("content-custody")])
-        self.assertEqual(selected_topology_argv("agent-cooperative-browser", mail_update=True),
+        self.assertEqual(selected_topology_argv("content-custody", mail_update="scheduled"),
+            ["-n", "--", "env", "MAIL_UPDATE_CUSTODY=yes", "MAIL_UPDATE_REVISION=" + "c" * 40,
+             "MAIL_UPDATE_PROFILE=scheduled", "./tests/integration/kvm-alpha-topology.sh",
+             *common_topology_args("content-custody")])
+        self.assertEqual(selected_topology_argv("agent-cooperative-browser", mail_update="scheduled"),
             ["-n", "--", "env", "./tests/integration/kvm-alpha-topology.sh",
              *common_topology_args("agent-cooperative-browser")])
 

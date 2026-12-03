@@ -7,17 +7,21 @@ use volparossa_content::{
     transfer::{TransferLimits, serve_peer},
 };
 use volparossa_local_control::{
-    CONTROL_PROTOCOL_VERSION, ContentReceipt, ControlResponse, ControlResult,
-    NamedContentTransferReady, control_request::Operation, control_response::Payload, read_request,
-    write_response,
+    CONTROL_PROTOCOL_VERSION, ContentFetchCacheMode, ContentReceipt, ControlResponse,
+    ControlResult, NamedContentTransferReady, control_request::Operation,
+    control_response::Payload, read_request, write_response,
 };
 
 use super::*;
 use crate::content::{Command, now_seconds};
 
 fn parse(extra: &[&str]) -> Result<Options, clap::Error> {
+    parse_mode(extra, Some("agent-cache"))
+}
+
+fn parse_mode(extra: &[&str], cache: Option<&str>) -> Result<Options, clap::Error> {
     let key = hex::encode(SigningKey::from_bytes(&[39; 32]).verifying_key().as_bytes());
-    let base = [
+    let mut base = vec![
         "volparossa",
         "content",
         "fetch-name",
@@ -25,11 +29,12 @@ fn parse(extra: &[&str]) -> Result<Options, clap::Error> {
         &key,
         "--name",
         "public-update",
-        "--cache",
-        "agent-cache",
         "--local-output",
         "update.bin",
     ];
+    if let Some(cache) = cache {
+        base.extend(["--cache", cache]);
+    }
     let parsed = crate::Cli::try_parse_from(base.into_iter().chain(extra.iter().copied()))?;
     let crate::CliCommand::Content { command } = parsed.command else {
         panic!("expected content command");
@@ -94,6 +99,33 @@ fn named_fetch_accepts_original_command_and_signed_metadata_boundaries() {
     assert_eq!(options.max_object_bytes, Some(MAX_OBJECT_BYTES));
 }
 
+#[test]
+fn ephemeral_named_cli_requires_bounds_and_excludes_retained_cache_modes() {
+    assert!(parse_mode(&[], None).is_err());
+    assert!(parse_mode(&["--ephemeral-cache"], None).is_err());
+    let args = [
+        "--ephemeral-cache",
+        "--expected-content-type",
+        "application/octet-stream",
+        "--max-object-bytes",
+        "22",
+        "--quota-bytes",
+        "22",
+    ];
+    let options = parse_mode(&args, None).unwrap();
+    assert!(options.query.ephemeral_cache && options.query.cache.is_none());
+    assert_eq!(options.query.limits.max_entries, 4096);
+    for conflicting in [
+        vec!["--cache", "retained"],
+        vec!["--reuse-cache"],
+        vec!["--cache-only"],
+    ] {
+        let mut invalid = args.to_vec();
+        invalid.extend(conflicting);
+        assert!(parse_mode(&invalid, None).is_err(), "{invalid:?}");
+    }
+}
+
 struct Fixture {
     root: tempfile::TempDir,
     store: ChunkStore,
@@ -138,7 +170,7 @@ impl Fixture {
         }
     }
 
-    async fn serve(&mut self, listener: &UnixListener, bounds: (&str, u64, bool)) {
+    async fn serve(&mut self, listener: &UnixListener, bounds: (&str, u64, bool), ephemeral: bool) {
         let (mut stream, _) = listener.accept().await.unwrap();
         let request = read_request(&mut stream).await.unwrap();
         let Some(Operation::ContentFetchName(query)) = request.operation else {
@@ -147,6 +179,17 @@ impl Fixture {
         assert_eq!(query.expected_content_type.as_deref(), Some(bounds.0));
         assert_eq!(query.max_object_bytes, Some(bounds.1));
         assert!(!query.prefer_cached && !query.cache_only);
+        assert_eq!(
+            ContentFetchCacheMode::try_from(query.cache_mode).unwrap(),
+            if ephemeral {
+                ContentFetchCacheMode::Ephemeral
+            } else {
+                ContentFetchCacheMode::CallerPath
+            }
+        );
+        if ephemeral {
+            assert!(query.cache.is_empty());
+        }
         let response = |code: &str, payload| ControlResponse {
             protocol_version: CONTROL_PROTOCOL_VERSION,
             request_id: request.request_id.clone(),
@@ -213,13 +256,13 @@ async fn named_fetch_checks_signed_bounds_before_body_or_output_and_delivers_mat
         ])
         .unwrap();
         options.query.local_output = fixture.root.path().join("received.bin");
-        options.query.cache = fixture.root.path().join("agent-cache");
+        options.query.cache = Some(fixture.root.path().join("agent-cache"));
         let socket = fixture.root.path().join("agent.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let trial = async {
             let (result, ()) = tokio::join!(
                 run(&options, &socket),
-                fixture.serve(&listener, (content_type, maximum_bytes, accepted)),
+                fixture.serve(&listener, (content_type, maximum_bytes, accepted), false),
             );
             assert_eq!(result.is_ok(), accepted, "{content_type} {maximum_bytes}");
         };
@@ -233,4 +276,38 @@ async fn named_fetch_checks_signed_bounds_before_body_or_output_and_delivers_mat
             assert!(!options.query.local_output.exists());
         }
     }
+}
+
+#[tokio::test]
+async fn ephemeral_named_cli_streams_verified_bytes_without_sending_a_user_cache_path() {
+    let mut fixture = Fixture::new();
+    let mut options = parse_mode(
+        &[
+            "--ephemeral-cache",
+            "--expected-content-type",
+            "application/octet-stream",
+            "--max-object-bytes",
+            "22",
+            "--quota-bytes",
+            "22",
+        ],
+        None,
+    )
+    .unwrap();
+    options.query.local_output = fixture.root.path().join("received.bin");
+    let socket = fixture.root.path().join("agent.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    timeout(Duration::from_secs(3), async {
+        let (result, ()) = tokio::join!(
+            run(&options, &socket),
+            fixture.serve(&listener, ("application/octet-stream", 22, true), true),
+        );
+        result.unwrap();
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read(&options.query.local_output).unwrap(),
+        b"synthetic update bytes"
+    );
 }

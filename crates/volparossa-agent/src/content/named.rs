@@ -1,6 +1,6 @@
 //! Explicit native name resolution over protected provider streams, never global latestness.
 
-use std::{path::PathBuf, time::Duration};
+use std::{fs, os::unix::fs::PermissionsExt as _, path::PathBuf, time::Duration};
 
 use ed25519_dalek::VerifyingKey;
 use tokio::{net::UnixStream, time::timeout};
@@ -8,8 +8,9 @@ use volparossa_content::provider::named::{NameQuery, NameResolution, lookup_publ
 use volparossa_content::transfer::{TransferLimits, serve_peer};
 use volparossa_content::{CacheLimits, ChunkStore, SignedManifest, VerifiedManifest};
 use volparossa_local_control::{
-    CONTROL_PROTOCOL_VERSION, ContentFetchNameRequest, ContentReceipt, ControlResponse,
-    ControlResult, NamedContentTransferReady, control_response::Payload, write_response,
+    CONTROL_PROTOCOL_VERSION, ContentFetchCacheMode, ContentFetchNameRequest, ContentReceipt,
+    ControlResponse, ControlResult, NamedContentTransferReady, control_response::Payload,
+    write_response,
 };
 use volparossa_policy::VerifiedManifest as VerifiedPolicy;
 
@@ -17,6 +18,30 @@ use super::{ContentError, ContentRuntime, download_cache, limits, now, tls};
 use crate::{control::ControlContext, discovery::DiscoveredContentProvider, unix_millis};
 
 const METADATA_ROUND_TIMEOUT: Duration = Duration::from_secs(90);
+
+fn request_local_cache(
+    request: &mut ContentFetchNameRequest,
+) -> Result<Option<tempfile::TempDir>, ContentError> {
+    if request
+        .ephemeral_cache_limits()
+        .map_err(|_| ContentError::Invalid)?
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let temporary = tempfile::Builder::new()
+        .prefix(".volparossa-named-")
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .map_err(|_| ContentError::Invalid)?;
+    temporary
+        .path()
+        .join("cache")
+        .to_str()
+        .ok_or(ContentError::Invalid)?
+        .clone_into(&mut request.cache);
+    Ok(Some(temporary))
+}
 
 struct Selected {
     signed: SignedManifest,
@@ -402,13 +427,15 @@ async fn retrieve_network(
 /// The local user supplies publisher/name trust. The agent sends only the original signed
 /// envelope, then serves checked chunks and a distinct completion receipt on the same socket.
 pub(super) async fn download(
-    request: ContentFetchNameRequest,
+    mut request: ContentFetchNameRequest,
     context: &ControlContext,
     stream: &mut UnixStream,
     request_id: &[u8],
     ready_sent: &mut bool,
 ) -> Result<(), ContentError> {
     let requested_cache_only = request.cache_only;
+    let allow_contribution = request.cache_mode == ContentFetchCacheMode::CallerPath as i32;
+    let _request_cache = request_local_cache(&mut request)?;
     let PreparedDownload {
         selected,
         query,
@@ -475,7 +502,7 @@ pub(super) async fn download(
             .map_err(|_| ContentError::Unavailable)?;
         // Neither cache-only nor an explicitly preferred local cache hit may schedule
         // background networking as a side effect of this local retrieval.
-        if policy.is_some() {
+        if policy.is_some() && allow_contribution {
             context
                 .content
                 .contribute_native(
@@ -518,6 +545,101 @@ mod tests {
     use super::*;
     use ed25519_dalek::SigningKey;
     use volparossa_content::{CacheLimits, Metadata, Publication, Validity, publish};
+
+    fn ephemeral_request() -> ContentFetchNameRequest {
+        ContentFetchNameRequest {
+            publisher_key: vec![2; 32],
+            name: "update-feed".into(),
+            limits: Some(volparossa_local_control::ContentCacheLimits {
+                quota_bytes: 4096,
+                max_entries: 4,
+                min_free_bytes: 0,
+            }),
+            expected_content_type: Some("application/octet-stream".into()),
+            max_object_bytes: Some(4096),
+            cache_mode: ContentFetchCacheMode::Ephemeral as i32,
+            ..ContentFetchNameRequest::default()
+        }
+    }
+
+    #[test]
+    fn explicit_request_cache_is_private_and_removes_its_owned_store_on_drop() {
+        let mut request = ephemeral_request();
+        let directory = request_local_cache(&mut request).unwrap().unwrap();
+        let root = directory.path().to_owned();
+        assert_eq!(
+            fs::metadata(&root).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(PathBuf::from(&request.cache), root.join("cache"));
+        let store = download_cache(&request.cache, limits(request.limits).unwrap(), false).unwrap();
+        assert!(root.join("cache").exists());
+        drop(store);
+        drop(directory);
+        assert!(!root.exists());
+        let mut legacy = ContentFetchNameRequest {
+            cache: "/owned/cache".into(),
+            ..ContentFetchNameRequest::default()
+        };
+        assert!(request_local_cache(&mut legacy).unwrap().is_none());
+        assert_eq!(legacy.cache, "/owned/cache");
+        let mut invalid = ContentFetchNameRequest {
+            cache: "/caller/cache".into(),
+            ..ephemeral_request()
+        };
+        assert!(matches!(
+            request_local_cache(&mut invalid),
+            Err(ContentError::Invalid)
+        ));
+        assert_eq!(invalid.cache, "/caller/cache");
+    }
+
+    #[tokio::test]
+    async fn request_cache_is_removed_after_requester_eof_and_task_cancellation() {
+        use tokio::sync::oneshot;
+        for abort in [false, true] {
+            let mut request = ephemeral_request();
+            let directory = request_local_cache(&mut request).unwrap().unwrap();
+            let root = directory.path().to_owned();
+            let (client, mut server) = UnixStream::pair().unwrap();
+            let (started, running) = oneshot::channel();
+            let task = tokio::spawn(async move {
+                let _request_cache = directory;
+                super::super::cancellation::until_requester_closed(&mut server, async move {
+                    let _store = download_cache(&request.cache, limits(request.limits)?, false)?;
+                    started.send(()).map_err(|()| ContentError::Unavailable)?;
+                    std::future::pending::<Result<(), ContentError>>().await
+                })
+                .await
+            });
+            timeout(Duration::from_secs(5), running)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(root.join("cache").exists());
+            if abort {
+                task.abort();
+                assert!(
+                    timeout(Duration::from_secs(5), task)
+                        .await
+                        .unwrap()
+                        .unwrap_err()
+                        .is_cancelled()
+                );
+                drop(client);
+            } else {
+                drop(client);
+                assert!(matches!(
+                    timeout(Duration::from_secs(5), task)
+                        .await
+                        .unwrap()
+                        .unwrap(),
+                    Err(ContentError::Unavailable)
+                ));
+            }
+            assert!(!root.exists());
+        }
+    }
 
     fn cache_limits() -> CacheLimits {
         CacheLimits {

@@ -107,9 +107,10 @@ pub(crate) async fn fetch(
         publisher_key: args.publisher_key,
         name: args.name.clone(),
         min_revision: args.min_revision,
-        cache: args.cache.clone(),
+        cache: Some(args.cache.clone()),
         reuse_cache: true,
         cache_only: false,
+        ephemeral_cache: false,
         local_output: private_parent.join("unused-catalog-output"),
         limits: args.limits.clone(),
     };

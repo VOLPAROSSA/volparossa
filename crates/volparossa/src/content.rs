@@ -216,14 +216,23 @@ pub(crate) struct FetchName {
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
     min_revision: Option<u64>,
     /// New agent-owned cache directory, or an existing owned cache with --reuse-cache.
-    #[arg(long)]
-    cache: PathBuf,
+    #[arg(
+        long,
+        required_unless_present = "ephemeral_cache",
+        conflicts_with = "ephemeral_cache"
+    )]
+    cache: Option<PathBuf>,
     /// Reopen verified owned chunks and preserve the cache's observed revision floor.
-    #[arg(long)]
+    #[arg(long, requires = "cache")]
     reuse_cache: bool,
     /// Use only the existing complete native cache; no route, discovery or network fetch.
     #[arg(long, requires = "reuse_cache")]
     cache_only: bool,
+    /// Use bounded private agent storage only until the verified local transfer completes.
+    /// Requires explicit --quota-bytes and consumer bounds within 18 MiB, at most 4096 entries.
+    #[arg(long, requires_all = ["expected_content_type", "max_object_bytes"],
+          conflicts_with_all = ["cache", "reuse_cache", "cache_only"])]
+    ephemeral_cache: bool,
     /// New 0600 output owned by your account; its path is never sent to the agent.
     #[arg(long)]
     local_output: PathBuf,

@@ -467,19 +467,28 @@ content_custody_run() {
     rmdir "$git_fixture" || fail GIT_RECOVERY_CLEANUP_FAILED
     if [ "${MAIL_UPDATE_CUSTODY:-no}" = yes ]; then
         PHASE=content-custody-mail-update
-        mail_fixture=$WORK/client-fixtures/mail-update
-        [ ! -e "$mail_fixture" ] && [ ! -L "$mail_fixture" ] || fail MAIL_UPDATE_FIXTURE_NOT_FRESH
-        install -d -o "$WORKER_UID" -g "$WORKER_GID" -m 0700 "$mail_fixture" || fail MAIL_UPDATE_FIXTURE_NOT_FRESH
-        content_custody_phase_start mail-update
-        timeout --signal=TERM --kill-after=5s 480s unshare --net -- setpriv \
-            --reuid="$WORKER_UID" --regid="$WORKER_GID" --groups="$custody_control_gid" \
-            --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
-            -- /usr/bin/python3 -I -B "$WORK/bin/mail-update-peer-trial.py" trial "$binary_directory/volparossa" \
-            "$WORK/runtime-client/control/agent.sock" "$mail_fixture" "$WORK/state-client" \
-            "$git_holder" "$git_holder_peer" /var/tmp/volparossa-mail-update-runtime "$expected_commit" "$MAIL_UPDATE_REVISION" \
-            >"$WORK/content-custody-mail-update.json" || fail MAIL_UPDATE_PEER_TRIAL_FAILED
-        content_custody_phase_finish 2
-        rmdir "$mail_fixture" || fail MAIL_UPDATE_FIXTURE_CLEANUP_FAILED
+        if [ "${MAIL_UPDATE_PROFILE:-staging}" = scheduled ]; then
+            content_custody_phase_start mail-update
+            timeout --signal=TERM --kill-after=20s 685s /bin/sh "$WORK/bin/mail-scheduled-peer.sh" \
+                "$WORK/bin/volparossa" "$WORK/runtime-client/control/agent.sock" "$git_holder" "$git_holder_peer" \
+                "$expected_commit" "$MAIL_UPDATE_REVISION" >"$WORK/content-custody-mail-scheduled.json" \
+                || fail MAIL_SCHEDULED_PEER_TRIAL_FAILED
+            content_custody_phase_finish 2
+        else
+            mail_fixture=$WORK/client-fixtures/mail-update
+            [ ! -e "$mail_fixture" ] && [ ! -L "$mail_fixture" ] || fail MAIL_UPDATE_FIXTURE_NOT_FRESH
+            install -d -o "$WORKER_UID" -g "$WORKER_GID" -m 0700 "$mail_fixture" || fail MAIL_UPDATE_FIXTURE_NOT_FRESH
+            content_custody_phase_start mail-update
+            timeout --signal=TERM --kill-after=5s 480s unshare --net -- setpriv \
+                --reuid="$WORKER_UID" --regid="$WORKER_GID" --groups="$custody_control_gid" \
+                --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
+                -- /usr/bin/python3 -I -B "$WORK/bin/mail-update-peer-trial.py" trial "$binary_directory/volparossa" \
+                "$WORK/runtime-client/control/agent.sock" "$mail_fixture" "$WORK/state-client" \
+                "$git_holder" "$git_holder_peer" /var/tmp/volparossa-mail-update-runtime "$expected_commit" "$MAIL_UPDATE_REVISION" \
+                >"$WORK/content-custody-mail-update.json" || fail MAIL_UPDATE_PEER_TRIAL_FAILED
+            content_custody_phase_finish 2
+            rmdir "$mail_fixture" || fail MAIL_UPDATE_FIXTURE_CLEANUP_FAILED
+        fi
     fi
     for custody_node in relay3 relay4 relay5; do
         content_custody_cli "$custody_node" content stop >"$WORK/content-custody-$custody_node-stop.json" \

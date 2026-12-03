@@ -72,9 +72,10 @@ fn query(args: &TextSource, private_parent: &Path) -> FetchName {
         publisher_key: args.publisher_key,
         name: args.name.clone(),
         min_revision: None,
-        cache: args.cache.clone(),
+        cache: Some(args.cache.clone()),
         reuse_cache: args.reuse_cache,
         cache_only: false,
+        ephemeral_cache: false,
         // The bounded downloader uses an owned temporary; no output is published here.
         local_output: private_parent.join("unused-output"),
         limits: args.limits.clone(),
@@ -245,7 +246,7 @@ mod tests {
             let query = query(&args, Path::new("/unused-owner-output"));
             assert_eq!(query.publisher_key, args.publisher_key);
             assert_eq!(query.name, args.name);
-            assert_eq!(query.cache, args.cache);
+            assert_eq!(query.cache.as_ref(), Some(&args.cache));
             assert_eq!(query.reuse_cache, reuse);
             assert!(!query.cache_only);
             assert_eq!(query.min_revision, None);

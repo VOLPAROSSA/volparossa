@@ -99,9 +99,10 @@ pub(crate) async fn fetch_training_source(
         publisher_key: args.publisher_key,
         name: args.name.clone(),
         min_revision: args.min_revision,
-        cache: args.cache.clone(),
+        cache: Some(args.cache.clone()),
         reuse_cache: args.reuse_cache,
         cache_only: false,
+        ephemeral_cache: false,
         local_output: private_parent.join("unused-output"),
         limits: args.limits.clone(),
     };
@@ -326,8 +327,9 @@ impl Fetch {
                 self.name.clone()
             },
             min_revision: if dataset { None } else { self.min_revision },
-            cache: self.cache.clone(),
+            cache: Some(self.cache.clone()),
             reuse_cache,
+            ephemeral_cache: false,
             cache_only: self.cache_only,
             local_output: parent.join("unused-output"),
             limits: Limits {

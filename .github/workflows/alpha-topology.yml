@@ -35,6 +35,7 @@ on:
           - protected-quote
           - content-custody
           - content-custody-mail-update
+          - content-custody-mail-scheduled
           - private-storage-peer
           - private-storage-replicas
           - signal-backup
@@ -106,9 +107,10 @@ defaults:
     shell: bash
 
 env:
-  VOLPAROSSA_ALPHA_SCENARIO: ${{ inputs.scenario == 'transaction-abci-bank' && 'transaction-abci' || inputs.scenario == 'cloud-private-upload-resume' && 'cloud-private-upload' || inputs.scenario == 'content-provider-map' && 'content-provider' || inputs.scenario == 'content-custody-mail-update' && 'content-custody' || inputs.scenario == 'browser-native-source' && 'browser-network' || inputs.scenario || 'datapath' }}
+  VOLPAROSSA_ALPHA_SCENARIO: ${{ inputs.scenario == 'transaction-abci-bank' && 'transaction-abci' || inputs.scenario == 'cloud-private-upload-resume' && 'cloud-private-upload' || inputs.scenario == 'content-provider-map' && 'content-provider' || inputs.scenario == 'content-custody-mail-update' && 'content-custody' || inputs.scenario == 'content-custody-mail-scheduled' && 'content-custody' || inputs.scenario == 'browser-native-source' && 'browser-network' || inputs.scenario || 'datapath' }}
   VOLPAROSSA_CLOUD_UPLOAD_PROFILE: ${{ inputs.scenario == 'cloud-private-upload-resume' && 'retained-owner' || 'ordinary' }}
   VOLPAROSSA_NATIVE_BROWSER_SOURCE: ${{ inputs.scenario == 'browser-native-source' && 'true' || 'false' }}
+  VOLPAROSSA_MAIL_UPDATE_PROFILE: ${{ inputs.scenario == 'content-custody-mail-scheduled' && 'scheduled' || 'staging' }}
 
 jobs:
   native-browser-capacity:
@@ -218,6 +220,8 @@ jobs:
           python3 -B tests/integration/test-protected-quote-route-wiring.py
           sh -n tests/integration/content-custody-smoke.sh
           python3 -B tests/integration/test-content-custody-smoke.py
+          python3 -B tests/integration/test-mail-update-runtime.py
+          python3 -B tests/integration/test-mail-scheduled-peer-app.py
           python3 -B tests/integration/test-public-git-recovery.py
           sh -n tests/integration/private-storage-peer-smoke.sh
           python3 -B tests/integration/test-private-storage-peer-smoke.py
@@ -394,10 +398,10 @@ jobs:
           python3 -B tests/packaging/test-private-dns-package-proof.py
 
       - name: Read the exact Mail updater source revision
-        if: inputs.scenario == 'content-custody-mail-update'
+        if: contains(fromJSON('["content-custody-mail-update","content-custody-mail-scheduled"]'), inputs.scenario)
         id: mail_update_pin
         run: |
-          revision=$(python3 -I -B tests/integration/mail-update-runtime.py revision)
+          revision=$(python3 -I -B tests/integration/mail-update-runtime.py revision --profile "$VOLPAROSSA_MAIL_UPDATE_PROFILE")
           [[ $revision =~ ^[0-9a-f]{40}$ ]]
           printf 'revision=%s\n' "$revision" >>"$GITHUB_OUTPUT"
 
@@ -413,21 +417,51 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: inputs.scenario == 'content-custody-mail-scheduled'
+        with:
+          repository: VOLPAROSSA/volparossa-mail
+          ref: ${{ steps.mail_update_pin.outputs.revision }}
+          path: target/mail-update-peer-source
+          persist-credentials: false
+
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: inputs.scenario == 'content-custody-mail-update'
+        if: contains(fromJSON('["content-custody-mail-update","content-custody-mail-scheduled"]'), inputs.scenario)
         with:
           python-version: '3.12.14'
 
       - name: Prepare the bounded Mail updater runtime for Debian 13
-        if: inputs.scenario == 'content-custody-mail-update'
+        if: contains(fromJSON('["content-custody-mail-update","content-custody-mail-scheduled"]'), inputs.scenario)
         id: mail_update_runtime
         run: |
           set -euo pipefail
           receipt=$(python3 -I -B tests/integration/mail-update-runtime.py pack \
-            "$GITHUB_WORKSPACE/target/mail-update-peer-source" "$RUNNER_TEMP/mail-update-runtime.tar")
+            "$GITHUB_WORKSPACE/target/mail-update-peer-source" "$RUNNER_TEMP/mail-update-runtime.tar" \
+            --profile "$VOLPAROSSA_MAIL_UPDATE_PROFILE")
           script_sha256=$(jq -er '.mail_source_sha256 | select(test("^[0-9a-f]{64}$"))' <<<"$receipt")
           archive_sha256=$(jq -er '.archive_sha256 | select(test("^[0-9a-f]{64}$"))' <<<"$receipt")
           printf 'script_sha256=%s\n' "$script_sha256" >>"$GITHUB_OUTPUT"
+          printf 'archive_sha256=%s\n' "$archive_sha256" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        if: inputs.scenario == 'content-custody-mail-scheduled'
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+
+      - name: Prepare the exact paired Mail package and shared Linux runtime
+        if: inputs.scenario == 'content-custody-mail-scheduled'
+        id: mail_scheduled_app
+        run: |
+          set -euo pipefail
+          mail_source="$GITHUB_WORKSPACE/target/mail-update-peer-source"
+          python3 -I -B "$mail_source/scripts/peer_draft_install.py" bundle "$RUNNER_TEMP/paired-mail.tar.gz"
+          npm ci --prefix "$mail_source/integration/signal-mail" --ignore-scripts --no-audit --no-fund
+          receipt=$(python3 -I -B tests/integration/mail-scheduled-peer-app.py pack \
+            "$RUNNER_TEMP/paired-mail.tar.gz" "$(realpath -- "$(command -v node)")" \
+            "$mail_source/integration/signal-mail/node_modules/@signalapp/libsignal-client/prebuilds/linux-x64/@signalapp+libsignal-client.node" \
+            "$RUNNER_TEMP/mail-scheduled-app.tar.gz")
+          archive_sha256=$(jq -er '.archive_sha256 | select(test("^[0-9a-f]{64}$"))' <<<"$receipt")
           printf 'archive_sha256=%s\n' "$archive_sha256" >>"$GITHUB_OUTPUT"
 
       - name: Prepare the signed Ubuntu archive
@@ -613,8 +647,9 @@ jobs:
           BANK_REQUESTED: ${{ inputs.scenario == 'transaction-abci-bank' }}
           BANK_AUTHORIZER_SHA256: ${{ steps.bank.outputs.sha256 }}
           MAP_TRAFFIC: ${{ inputs.scenario == 'content-provider-map' }}
-          MAIL_UPDATE_REQUESTED: ${{ inputs.scenario == 'content-custody-mail-update' }}
+          MAIL_UPDATE_REQUESTED: ${{ contains(fromJSON('["content-custody-mail-update","content-custody-mail-scheduled"]'), inputs.scenario) }}
           MAIL_UPDATE_ARCHIVE_SHA256: ${{ steps.mail_update_runtime.outputs.archive_sha256 }}
+          MAIL_SCHEDULED_APP_SHA256: ${{ steps.mail_scheduled_app.outputs.archive_sha256 }}
         run: |
           set -euo pipefail
           runner_uid=$(id -u)
@@ -628,6 +663,10 @@ jobs:
           if [[ $MAIL_UPDATE_REQUESTED == true ]]; then
             mail_args=(--mail-update-runtime "$RUNNER_TEMP/mail-update-runtime.tar"
               --mail-update-runtime-sha256 "$MAIL_UPDATE_ARCHIVE_SHA256")
+            if [[ $VOLPAROSSA_MAIL_UPDATE_PROFILE == scheduled ]]; then
+              mail_args+=(--mail-scheduled-app "$RUNNER_TEMP/mail-scheduled-app.tar.gz"
+                --mail-scheduled-app-sha256 "$MAIL_SCHEDULED_APP_SHA256")
+            fi
           fi
           package_args=()
           native_args=()
@@ -1572,6 +1611,17 @@ jobs:
           jq -e --arg sha "$MAIL_SCRIPT_SHA256" '.mail_script_sha256 == $sha' "$report"
           python3 -I -B tests/integration/mail-update-peer-trial.py verify-host \
             "$report" "$VOLPAROSSA_ALPHA_OUTPUT/content-custody-smoke.json" "$GITHUB_SHA" "$MAIL_REVISION"
+
+      - name: Verify the owner timer selected exact Mail bytes through the protected route
+        if: inputs.scenario == 'content-custody-mail-scheduled'
+        env:
+          MAIL_REVISION: ${{ steps.mail_update_pin.outputs.revision }}
+        run: |
+          set -euo pipefail
+          python3 -I -B tests/integration/mail-scheduled-peer-source.py verify-host \
+            "$VOLPAROSSA_ALPHA_OUTPUT/content-custody-mail-scheduled.json" \
+            "$VOLPAROSSA_ALPHA_OUTPUT/content-custody-smoke.json" "$GITHUB_SHA" "$MAIL_REVISION" \
+            "$RUNNER_TEMP/paired-mail.tar.gz"
 
       - name: Require source-bound public user tasks and retained-result resume
         if: always() && env.VOLPAROSSA_ALPHA_SCENARIO == 'agent-public-task'
