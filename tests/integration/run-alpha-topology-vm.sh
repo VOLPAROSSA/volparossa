@@ -1674,7 +1674,8 @@ IMAGE_NAMES = (FRAGMENTS_NAMES - {"private-storage-fragments-smoke.json", "priva
 
 CLOUD_NAMES = (FRAGMENTS_NAMES - {"private-storage-fragments-smoke.json", "private-storage-fragments-evidence.json"}) | {
     "cloud-private-file-smoke.json", "cloud-private-file-evidence.json", "cloud-private-file-provision.json",
-    "cloud-private-file-route-diagnostic.json", "packaged-cloud-install.json", "packaged-cloud-shared-core.json",
+    "cloud-private-file-route-diagnostic.json", "cloud-private-file-packaged-install.json",
+    "cloud-private-file-packaged-shared-core.json",
 }
 
 UPLOAD_NAMES = (FRAGMENTS_NAMES - {"private-storage-fragments-smoke.json", "private-storage-fragments-evidence.json"}) | {
@@ -3014,12 +3015,12 @@ if [ "$shared_storage_mail_sha256" != none ]; then
     sudo -n sh ./tests/packaging/stage-shared-storage-apps.sh \
         /home/vpci/shared-storage-mail.tar.gz "$shared_storage_mail_sha256" \
         /home/vpci/shared-storage-cloud.tar.gz "$shared_storage_cloud_sha256" \
-        /home/vpci/alpha-output/packaged-cloud-install.json \
+        /home/vpci/alpha-output/cloud-private-file-packaged-install.json \
         >/home/vpci/packaged-cloud-install.stdout 2>/home/vpci/packaged-cloud-install.stderr || {
             tail -c 8192 /home/vpci/packaged-cloud-install.stderr >&2
             exit 1
         }
-    sudo -n chmod 0644 /home/vpci/alpha-output/packaged-cloud-install.json
+    sudo -n chmod 0644 /home/vpci/alpha-output/cloud-private-file-packaged-install.json
 fi
 private_dns_status=0
 if [ "$scenario" = dns-cache ] || [ "$scenario" = reciprocity-private-dns ] || [ "$scenario" = alpha ]; then

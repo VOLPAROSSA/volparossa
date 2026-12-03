@@ -55,7 +55,7 @@ cloud_private_file_run() {
         jq -n --arg agent "$(sha256sum </usr/bin/volparossa-agent | cut -d ' ' -f1)" '
           {schema_version:1,agent_sha256:$agent,same_client_process_and_socket:true,
            core_identity_preserved:true,mail_attached:true,protected_cloud_storage_completed:true}
-        ' >"$WORK/packaged-cloud-shared-core.json"
+        ' >"$WORK/cloud-private-file-packaged-shared-core.json"
     fi
     # The worker has proved private cleanup; root removes only the empty parent.
     rmdir "$storage_owner_parent" || fail CLOUD_OWNER_PARENT_CLEANUP_FAILED

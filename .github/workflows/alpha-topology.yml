@@ -1626,8 +1626,8 @@ jobs:
             $connected == {schema_version:1,agent_sha256:$install.agent_sha256,
               same_client_process_and_socket:true,core_identity_preserved:true,
               mail_attached:true,protected_cloud_storage_completed:true})
-          ' "$VOLPAROSSA_ALPHA_OUTPUT/packaged-cloud-install.json" \
-            "$VOLPAROSSA_ALPHA_OUTPUT/packaged-cloud-shared-core.json" >/dev/null
+          ' "$VOLPAROSSA_ALPHA_OUTPUT/cloud-private-file-packaged-install.json" \
+            "$VOLPAROSSA_ALPHA_OUTPUT/cloud-private-file-packaged-shared-core.json" >/dev/null
 
       - name: Require encrypted Image snapshot, real protected fragments, restoration and cleanup
         if: always() && env.VOLPAROSSA_ALPHA_SCENARIO == 'image-snapshot'

@@ -37,7 +37,8 @@ FALSE_CLAIMS = ("opencloud_server_started", "serverless_opencloud_proven", "web_
 EXPORT_NAMES = tuple(name for name in FRAGMENTS["EXPORT_NAMES"] if name not in (
     "private-storage-fragments-smoke.json", "private-storage-fragments-evidence.json")) + (
     "cloud-private-file-smoke.json", "cloud-private-file-evidence.json", "cloud-private-file-provision.json",
-    "cloud-private-file-route-diagnostic.json", "packaged-cloud-install.json", "packaged-cloud-shared-core.json")
+    "cloud-private-file-route-diagnostic.json", "cloud-private-file-packaged-install.json",
+    "cloud-private-file-packaged-shared-core.json")
 PACKAGED_CORE = "/usr/bin/volparossa"
 PACKAGED_SOCKET = "/run/volparossa/control/agent.sock"
 PACKAGED_MAIL_SETUP = "/usr/lib/volparossa-mail/app/scripts/mail_core_setup.py"
