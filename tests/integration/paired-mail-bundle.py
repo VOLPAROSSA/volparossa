@@ -7,12 +7,11 @@ import io
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
-import subprocess
 import tarfile
 import tempfile
 import urllib.request
-import zipfile
 
 HERE = Path(__file__).resolve().parent
 REPO = "VOLPAROSSA/volparossa-mail"
@@ -33,39 +32,31 @@ def digest(path):
         return hashlib.file_digest(data, "sha256").hexdigest()
 
 
-def api(path, output=None):
-    result = subprocess.run(["gh","api","repos/" + REPO + "/" + path], stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            stdout=output or subprocess.PIPE, timeout=240, check=True)
-    if output is None:
-        return json.loads(result.stdout)
+def runtime_artifact_pin():
+    pin = PINS["actions"]
+    return {
+        "repository": REPO,
+        "workflow": ".github/workflows/native-owner-inbox.yml",
+        "revision": PINS["mail_revision"],
+        "run": pin["run_id"],
+        "attempt": pin["attempt"],
+        "artifact": pin["artifact_id"],
+        "name": f"mail-custody-runtime-{pin['run_id']}-{pin['attempt']}",
+        "bytes": pin["zip_bytes"],
+        "sha256": pin["zip_sha256"],
+        "files": {RUNTIME: {"bytes": PINS["runtime_bytes"], "sha256": pin["runtime_sha256"], "output": RUNTIME}},
+    }
 
 
 def retrieve(destination):
     pin = PINS["actions"]
-    run = api("actions/runs/" + str(pin["run_id"]))
-    artifact = api("actions/artifacts/" + str(pin["artifact_id"]))
-    require(run["path"] == ".github/workflows/native-owner-inbox.yml" and run["status"] == "completed" and
-            run["conclusion"] == "success" and run["head_sha"] == PINS["mail_revision"] and
-            run["run_attempt"] == pin["attempt"] and run["head_repository"]["full_name"] == REPO, "wrong producer workflow")
-    require(artifact["workflow_run"]["id"] == pin["run_id"] and artifact["workflow_run"]["head_sha"] == PINS["mail_revision"]
-            and artifact["name"] == f"mail-custody-runtime-{pin['run_id']}-{pin['attempt']}" and
-            artifact["digest"] == "sha256:"+pin["zip_sha256"] and artifact["size_in_bytes"] == pin["zip_bytes"]
-            and not artifact["expired"], "wrong producer artifact")
-    parts = destination.parent
-    with tempfile.TemporaryDirectory(dir=parts) as scratch:
+    stage_originals = runpy.run_path(str(HERE.parent / "packaging/original-actions-artifacts.py"))["stage_originals"]
+    with tempfile.TemporaryDirectory(dir=destination.parent) as scratch:
         tmp = Path(scratch)
-        original = tmp / "original.zip"
-        with original.open("xb") as out:
-            api("actions/artifacts/" + str(pin["artifact_id"]) + "/zip", out)
-        require(original.stat().st_size == pin["zip_bytes"] and digest(original) == pin["zip_sha256"], "original ZIP mismatch")
-        with zipfile.ZipFile(original) as zipped:
-            require(zipped.namelist() == [RUNTIME] and 0 < zipped.getinfo(RUNTIME).file_size <= 160_000_000,
-                    "unexpected original ZIP inventory")
-            with zipped.open(RUNTIME) as source, (tmp/RUNTIME).open("xb") as target:
-                shutil.copyfileobj(source, target)
-        require(digest(tmp/RUNTIME) == pin["runtime_sha256"], "runtime digest mismatch")
+        runtime = tmp / "verified"
+        stage_originals([runtime_artifact_pin()], runtime)
         with tarfile.open(tmp/"transfer.tar","w") as bundle:
-            bundle.add(tmp/RUNTIME, arcname=RUNTIME)
+            bundle.add(runtime / RUNTIME, arcname=RUNTIME)
             for name, sha in PINS["source_files"].items():
                 url = f"https://raw.githubusercontent.com/{REPO}/{PINS['mail_revision']}/{name}"
                 with urllib.request.urlopen(url, timeout=30) as response:
@@ -137,7 +128,7 @@ def stage(transfer, destination):
             for member in archive:
                 source = archive.extractfile(member)
                 if member.name == RUNTIME:
-                    require(0 < member.size <= 160_000_000, "wrong guest runtime size")
+                    require(0 < member.size == PINS["runtime_bytes"] <= 160_000_000, "wrong guest runtime size")
                     with (scratch/RUNTIME).open("xb") as out:
                         shutil.copyfileobj(source,out)
                     require(digest(scratch/RUNTIME)==PINS["actions"]["runtime_sha256"],"guest runtime digest")

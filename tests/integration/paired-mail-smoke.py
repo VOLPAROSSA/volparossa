@@ -31,7 +31,8 @@ def verify(report, revision):
     BASE["validate_report"](report["mailbox"], revision)
     pins = read(HERE / "paired-mail-pins.json")
     supply = report["supply"]
-    require(supply["mail_revision"] == pins["mail_revision"] and all(supply[key] == value for key, value in pins["actions"].items()),
+    require(supply["mail_revision"] == pins["mail_revision"] and supply["runtime_bytes"] == pins["runtime_bytes"]
+            and all(supply[key] == value for key, value in pins["actions"].items()),
             "Mail runtime differs from the verified original QA artifact")
     native = "node_modules/@signalapp/libsignal-client/prebuilds/linux-x64/@signalapp+libsignal-client.node"
     require(supply["files"] > 100 and supply["native_binaries"] == {

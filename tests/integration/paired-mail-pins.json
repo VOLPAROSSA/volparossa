@@ -1,29 +1,30 @@
 {
   "actions": {
-    "artifact_id": 14543700485,
+    "artifact_id": 15758042850,
     "attempt": 1,
-    "compiled_receipt_sha256": "753364103c42b68ad3d7dd773d5ae201c376574fa0a96651d689285273d49769",
+    "compiled_receipt_sha256": "d0c4c5e5fad948ebe0398014c5330f37d53a96caa7151dbec2ead2759bc019a9",
     "libsignal_sha256": "e24a9e4c701686327d602944de2fc383bccf1b93c371661dd5998f97d8aed7d4",
-    "peer_receipt_sha256": "780e48d11498173743470c0c9f37ac42f67862bf0c6366412542efb0a8ecde14",
-    "run_id": 44547309790,
-    "runtime_sha256": "cef77566e9bfc5b0e5da2b4b6f8f7c7b058e5f7b17f67d859a52ad55ebddf496",
-    "stalwart_sha256": "5300a78b6da8c8ae9c50f4fe72bb62f80d5c43832bd558aaa54857c539beaf5c",
-    "zip_bytes": 124735293,
-    "zip_sha256": "17128bb039a6427e27de11eef0798224228e1789aaa417d2c67820600ae0b72d"
+    "peer_receipt_sha256": "6965e4ec3f69c6dfaec159048010cc4a727a1b5874715b4f2addf1c461ae6ae5",
+    "run_id": 47169557735,
+    "runtime_sha256": "e72d399dc9e033cf6011bd75f4380140610d4218f2f4848dd1760399847ee171",
+    "stalwart_sha256": "7aae97b8d5c43d2d44502bf519b53bd444b6b758cf7056ab95411e12ffc4f3ef",
+    "zip_bytes": 124735492,
+    "zip_sha256": "95bd16c2a9a35bc5e4694ac0f38cab975121b942601e34ec9c2d70d456354168"
   },
-  "mail_revision": "30cc423a234d0452f11d4475c94d11dee9552407",
+  "mail_revision": "de661d61db06642332c3a933a34a75be73aaf855",
+  "runtime_bytes": 124735324,
   "source_files": {
     "extensions/volparossa-mail-host/jmap.mjs": "5d62c788095e5f1623531c3ee2e43f9eee890e531e10ba6f3c69839211c12ed2",
-    "integration/peer-mail/accept.py": "7ce69eed1a2c95eb43b9528ebc157ef3ded30536c3fcefa9f4449e14623c8ed1",
+    "integration/peer-mail/accept.py": "7e8234e56e645a740707bda9861595728aaecd68d4c6ddac8bc23a71c4e00f09",
     "integration/peer-mail/import-mime.mjs": "a449ae478b4a17bda0f55580dc1ce942e9d30bb680bf922bc9cbf0f268b06cbb",
-    "integration/signal-mail/cli.mjs": "d7b31f62aa1b3dd031514588ad86ef6fbdcbcce3821f2c303c0d1388465b6af3",
-    "integration/signal-mail/deposit.py": "f82dc1750f7c7afc153d7b551ca718736a92d1e5d2d91bcd7854146eb5881a04",
-    "integration/signal-mail/files.mjs": "004b0510520c691f3193ab12d49ec0c2e0ec0852aefc5959b07d8055f4a0d8c6",
+    "integration/signal-mail/cli.mjs": "0fa711bd795ae5fcd111523cb31b4a333268c4426a38b87e8a2add051be3e6aa",
+    "integration/signal-mail/deposit.py": "b8d7f6d621921e8ab985cf4747be1a04eb731fce69ff5164e59f1c770f4aa15c",
+    "integration/signal-mail/files.mjs": "e984d87de5c9abf3ab513a1080ba31e81970a748cd4f6105067bca4e279e8423",
     "integration/signal-mail/package-lock.json": "66de7226c70e13bfd0dbca5625d0b643304e49ca46896e3d8248c65fdb6ca97b",
     "integration/signal-mail/package.json": "7d47a8c2978ebad5f7ab54f5285f64266edb38f1535e69ccdb40ff7a6c7104e9",
-    "integration/signal-mail/protocol.mjs": "b6efb78faf6759663bc8be4659830ab4945d5f7e09ef7147c19e8f3a31d46682",
-    "integration/signal-mail/route.mjs": "fc213744eea79c062f334a763169891f1ad955e7df76ec0a771e0963dca86fc3",
-    "packaging/systemd/initialize-owner.py": "12a8759f260dbaa678fb58e70d9c94d1f108d10e639c574c0ccb90f1c9550c4c",
+    "integration/signal-mail/protocol.mjs": "38030cdd1d840767815924e2258cfb9a6cc35906959d3239dc921755ee1a49d9",
+    "integration/signal-mail/route.mjs": "ee62928d688ef76e4f6d28b4eac36c261d8f52899091a6025549b5082004f056",
+    "packaging/systemd/initialize-owner.py": "d41d0f402b2849177d45b2bca1cc874658868c27a404812699c25aa130521984",
     "packaging/systemd/store.json": "ea4c16d6c2f060b8b6c49116583ae378d9aa773743aca4de61c0124f88cb32a2"
   }
 }
