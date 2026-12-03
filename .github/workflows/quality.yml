@@ -69,7 +69,32 @@ jobs:
       - name: Fetch locked Linux dependencies
         run: cargo fetch --locked --target x86_64-unknown-linux-gnu
       - name: Exercise shared app installation with real APT and dpkg in offline Debian 13
+        id: app-install-proof
         run: bash tests/packaging/run-app-installer-proof.sh
+      - name: Bind the tested development bootstrap to the checked source
+        env:
+          TESTED_INSTALLER: ${{ steps.app-install-proof.outputs.tested_binary }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          output="$RUNNER_TEMP/volparossa-app-bootstrap"
+          mkdir -m 0700 -- "$output"
+          install -m 0755 "$TESTED_INSTALLER" "$output/volparossa-app-install"
+          cd "$output"
+          sha256sum volparossa-app-install >volparossa-app-install.sha256
+          jq -n --arg revision "$GITHUB_SHA" --arg digest "$(cut -d' ' -f1 volparossa-app-install.sha256)" \
+            '{version:1,source_revision:$revision,sha256:$digest,build_profile:"development",offline_installer_fixture:true}' \
+            >bootstrap-proof.json
+      - name: Keep the tested development bootstrap for app assembly
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: volparossa-app-bootstrap-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/volparossa-app-bootstrap/volparossa-app-install
+            ${{ runner.temp }}/volparossa-app-bootstrap/volparossa-app-install.sha256
+            ${{ runner.temp }}/volparossa-app-bootstrap/bootstrap-proof.json
+          if-no-files-found: error
+          retention-days: 14
 
   maintained-zbus:
     name: Exact Rust 1.89.0 maintained D-Bus functional slice
