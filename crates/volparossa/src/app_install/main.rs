@@ -4,14 +4,13 @@ mod bundle;
 mod compatibility;
 mod debian;
 
-use std::io;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, bail, ensure};
 use clap::Parser;
 
 use bundle::Bundle;
-use compatibility::{CONTRACT, check_packages};
+use compatibility::{CONTRACT, check_packages, unmanaged_path};
 use debian::{CORE, DNS, PackageState, Transaction};
 
 #[derive(Parser)]
@@ -73,13 +72,8 @@ fn select_core(bundle: &Bundle, transaction: &Transaction) -> Result<CoreSelecti
             version: version.to_owned(),
         });
     }
-    for path in [
-        "/usr/bin/volparossa",
-        "/usr/local/bin/volparossa",
-        "/run/volparossa/control/agent.sock",
-    ] {
-        ensure!(
-            matches!(Path::new(path).symlink_metadata(), Err(error) if error.kind() == io::ErrorKind::NotFound),
+    if let Some(path) = unmanaged_path() {
+        bail!(
             "unmanaged Core or residual installation at {path}; inspect it before installing Core"
         );
     }

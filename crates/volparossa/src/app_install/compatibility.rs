@@ -1,3 +1,6 @@
+use std::io;
+use std::path::Path;
+
 use anyhow::{Result, bail};
 use serde::Serialize;
 
@@ -7,6 +10,14 @@ pub(super) const CONTRACT: &str = "volparossa-core-apps (= 1)";
 const CLI: &str = "/usr/bin/volparossa";
 const SOCKET: &str = "/run/volparossa/control/agent.sock";
 const ACCESS_GROUP: &str = "volparossa-users";
+
+pub(super) fn unmanaged_path() -> Option<&'static str> {
+    [CLI, "/usr/local/bin/volparossa", SOCKET]
+        .into_iter()
+        .find(|path| {
+            !matches!(Path::new(path).symlink_metadata(), Err(error) if error.kind() == io::ErrorKind::NotFound)
+        })
+}
 
 #[derive(Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -82,7 +93,15 @@ pub(super) fn report() -> Result<()> {
         });
     }
     match (debian::installed(CORE), debian::installed(DNS)) {
-        (Ok(core), Ok(dns)) => print_report(check_packages(&core, &dns)),
+        (Ok(core), Ok(dns)) => {
+            let compatibility = check_packages(&core, &dns);
+            if matches!(compatibility, Compatibility::Missing) && unmanaged_path().is_some() {
+                return print_report(Compatibility::Incompatible {
+                    reason: "unmanaged_core_installation",
+                });
+            }
+            print_report(compatibility)
+        }
         _ => print_report(Compatibility::Incompatible {
             reason: "package_inspection_failed",
         }),

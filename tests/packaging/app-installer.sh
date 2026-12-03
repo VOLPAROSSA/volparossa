@@ -94,6 +94,22 @@ grep -q 'core.deb SHA-256 differs' "$work/refusal"
 require_absent volparossa-fixture-mail
 cp "$work/volparossa.deb" "$mail/core.deb"
 
+stage=unmanaged-core
+test ! -e /usr/local/bin/volparossa
+test ! -L /usr/local/bin/volparossa
+ln -sT /opt/manual-core/bin/volparossa /usr/local/bin/volparossa
+cp /var/lib/dpkg/status "$work/status-before"
+"$mail/volparossa-app-install" --check-core >"$work/status"
+grep -q '"state":"incompatible"' "$work/status"
+grep -q '"reason":"unmanaged_core_installation"' "$work/status"
+if bootstrap "$mail" >"$work/refusal" 2>&1; then exit 1; fi
+grep -q 'unmanaged Core or residual installation at /usr/local/bin/volparossa' "$work/refusal"
+if bootstrap "$mail" --install >"$work/refusal" 2>&1; then exit 1; fi
+grep -q 'unmanaged Core or residual installation at /usr/local/bin/volparossa' "$work/refusal"
+test "$(readlink /usr/local/bin/volparossa)" = /opt/manual-core/bin/volparossa
+cmp "$work/status-before" /var/lib/dpkg/status
+rm /usr/local/bin/volparossa
+
 stage=incompatible-core
 build volparossa 0.1.0
 dpkg --install "$work/volparossa.deb" >/dev/null
