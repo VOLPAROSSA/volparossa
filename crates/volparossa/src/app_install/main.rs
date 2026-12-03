@@ -1,22 +1,18 @@
 //! Installs verified application bundles with APT.
 
+mod bundle;
 mod debian;
 
-use std::fs::{File, OpenOptions};
-use std::io::{self, Read as _, Write as _};
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::io;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Result, ensure};
 use clap::Parser;
-use serde::Deserialize;
-use sha2::{Digest as _, Sha256};
 
+use bundle::Bundle;
 use debian::{CORE, DNS, PackageState, Transaction};
 
 const CONTRACT: &str = "volparossa-core-apps (= 1)";
-const MAX_PACKAGE_BYTES: u64 = 512 * 1024 * 1024;
-const MAX_MANIFEST_BYTES: u64 = 16 * 1024;
 
 #[derive(Parser)]
 struct Args {
@@ -32,104 +28,6 @@ struct Args {
         help = "Request installation. By default, APT only previews changes"
     )]
     install: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Manifest {
-    version: u8,
-    app_package: String,
-    app_sha256: String,
-    core_sha256: String,
-    dns_sha256: String,
-}
-
-fn open_input(path: &Path) -> Result<File> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .with_context(|| format!("cannot open {}", path.display()))?;
-    ensure!(
-        file.metadata()?.is_file(),
-        "bundle input must be a regular file"
-    );
-    Ok(file)
-}
-
-fn verify_digest(expected: &str, digest: &[u8], name: &str) -> Result<()> {
-    let expected: [u8; 32] =
-        hex::FromHex::from_hex(expected).with_context(|| format!("invalid {name} SHA-256"))?;
-    ensure!(
-        digest == expected,
-        "{name} SHA-256 differs from the authorized distribution"
-    );
-    Ok(())
-}
-
-fn manifest(bundle: &Path, digest: &str) -> Result<Manifest> {
-    let mut bytes = Vec::new();
-    open_input(&bundle.join("manifest.json"))?
-        .take(MAX_MANIFEST_BYTES + 1)
-        .read_to_end(&mut bytes)?;
-    ensure!(
-        bytes.len() <= usize::try_from(MAX_MANIFEST_BYTES)?,
-        "application manifest exceeds size limit"
-    );
-    verify_digest(digest, &Sha256::digest(&bytes), "manifest")?;
-    let manifest: Manifest = serde_json::from_slice(&bytes)?;
-    ensure!(
-        manifest.version == 1,
-        "unsupported application bundle version"
-    );
-    ensure!(
-        manifest.app_package.starts_with("volparossa-")
-            && manifest.app_package != DNS
-            && manifest.app_package.len() <= 64
-            && manifest.app_package.bytes().all(|byte| {
-                byte.is_ascii_lowercase()
-                    || byte.is_ascii_digit()
-                    || matches!(byte, b'-' | b'.' | b'+')
-            }),
-        "invalid VOLPAROSSA app package name"
-    );
-    Ok(manifest)
-}
-
-struct Bundle {
-    source: PathBuf,
-    staging: tempfile::TempDir,
-}
-
-impl Bundle {
-    fn stage(&self, name: &str, digest: &str) -> Result<PathBuf> {
-        let path = self.staging.path().join(name);
-        let mut input = open_input(&self.source.join(name))?.take(MAX_PACKAGE_BYTES + 1);
-        let mut output = File::create_new(&path)?;
-        let mut hasher = Sha256::new();
-        let mut buffer = [0; 8192];
-        let mut length = 0;
-        loop {
-            let count = input.read(&mut buffer)?;
-            let data = &buffer[..count];
-            if data.is_empty() {
-                break;
-            }
-            length += u64::try_from(count)?;
-            ensure!(
-                length <= MAX_PACKAGE_BYTES,
-                "{name} exceeds the package size limit"
-            );
-            hasher.update(data);
-            output.write_all(data)?;
-        }
-        ensure!(
-            (1..=MAX_PACKAGE_BYTES).contains(&length),
-            "{name} is outside the package size limit"
-        );
-        verify_digest(digest, &hasher.finalize(), name)?;
-        Ok(path)
-    }
 }
 
 enum CoreSelection {
@@ -158,11 +56,7 @@ impl CoreSelection {
     }
 }
 
-fn select_core(
-    bundle: &Bundle,
-    manifest: &Manifest,
-    transaction: &Transaction,
-) -> Result<CoreSelection> {
+fn select_core(bundle: &Bundle, transaction: &Transaction) -> Result<CoreSelection> {
     if let PackageState::Installed(core) = &transaction.core {
         ensure!(
             core.architecture == "amd64" && debian::relation(&core.provides, CONTRACT),
@@ -183,8 +77,7 @@ fn select_core(
             "unmanaged Core or residual installation at {path}; inspect it before installing Core"
         );
     }
-    let core = bundle.stage("core.deb", &manifest.core_sha256)?;
-    let dns = bundle.stage("private-dns-worker.deb", &manifest.dns_sha256)?;
+    let (core, dns) = bundle.stage_core()?;
     let core_package = debian::archive(&core, CORE)?;
     let dns_package = debian::archive(&dns, DNS)?;
     ensure!(
@@ -227,32 +120,23 @@ fn main() -> Result<()> {
         "application installation requires administrator authorization"
     );
     debian::check_platform()?;
-    let bundle = Bundle {
-        source: args
-            .bundle
-            .canonicalize()
-            .context("cannot resolve application bundle directory")?,
-        staging: tempfile::Builder::new()
-            .prefix("volparossa-app-install.")
-            .tempdir_in("/tmp")?,
-    };
-    let manifest = manifest(&bundle.source, &args.manifest_sha256)?;
-    let app = bundle.stage("app.deb", &manifest.app_sha256)?;
-    let app_package = debian::archive(&app, &manifest.app_package)?;
+    let bundle = Bundle::open(&args.bundle, &args.manifest_sha256)?;
+    let app = bundle.stage_app()?;
+    let app_package = debian::archive(&app, bundle.app_name())?;
     ensure!(
         matches!(app_package.architecture.as_str(), "amd64" | "all")
             && debian::relation(&app_package.depends, CORE)
             && debian::relation(&app_package.depends, CONTRACT),
         "application package does not declare the shared Core contract"
     );
-    let mut transaction = Transaction::inspect(manifest.app_package.clone())?;
+    let mut transaction = Transaction::inspect(bundle.app_name().to_owned())?;
     if let PackageState::Installed(app) = &transaction.app {
         ensure!(
             app.version == app_package.version,
             "a different application version is installed; use the application update process"
         );
     }
-    let core = select_core(&bundle, &manifest, &transaction)?;
+    let core = select_core(&bundle, &transaction)?;
     match &core {
         CoreSelection::Install { version, .. } => eprintln!("Core {version} will be installed"),
         CoreSelection::Reuse { version } => eprintln!("Core {version} will be reused"),
@@ -270,7 +154,7 @@ fn main() -> Result<()> {
                 required.push(dns.clone());
             }
         }
-        Some(transaction.write_guard(bundle.staging.path(), required)?)
+        Some(transaction.write_guard(bundle.staging(), required)?)
     } else {
         None
     };
@@ -283,8 +167,8 @@ fn main() -> Result<()> {
             "installed Core lacks the required application contract"
         );
         debian::installed(DNS)?.require_amd64_version(DNS, core.version())?;
-        debian::installed(&manifest.app_package)?
-            .require_version(&manifest.app_package, &app_package.version)?;
+        debian::installed(bundle.app_name())?
+            .require_version(bundle.app_name(), &app_package.version)?;
     }
     Ok(())
 }
