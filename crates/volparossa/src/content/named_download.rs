@@ -1,5 +1,9 @@
 //! Publisher-local name resolution is not HTTPS authority or a globally latest version proof.
 
+mod cli;
+pub(crate) use cli::Options;
+pub(super) use cli::run;
+
 use std::{
     io::{self, Write},
     os::unix::fs::PermissionsExt as _,
@@ -19,23 +23,7 @@ use volparossa_local_control::{
     NamedContentTransferReady, control_request::Operation, control_response::Payload,
 };
 
-use super::{FetchName, absolute_path, ensure_new_output, now_seconds, output_parent};
-
-pub(super) async fn run(args: &FetchName, socket: &Path) -> Result<()> {
-    ensure_new_output(&args.local_output)?;
-    let download = prepare(args, socket, output_parent(&args.local_output)).await?;
-    let mut report = download.report();
-    report["cache"] = serde_json::to_value(&args.cache)?;
-    report["local_output"] = serde_json::to_value(&args.local_output)?;
-    download.check_live()?;
-    download
-        .temporary
-        .persist_noclobber(&args.local_output)
-        .map_err(|error| error.error)
-        .context("cannot publish named output without overwriting an existing entry")?;
-    println!("{}", serde_json::to_string(&report)?);
-    Ok(())
-}
+use super::{FetchName, absolute_path, now_seconds};
 
 /// Created only after publisher/name validation, complete bytes and correlated final receipt.
 pub(super) struct VerifiedNamedDownload<T = tempfile::NamedTempFile> {
@@ -93,23 +81,24 @@ pub(super) async fn prepare(
     args: &FetchName,
     socket: &Path,
     private_parent: &Path,
+    requirement: Option<&Requirement<'_>>,
 ) -> Result<VerifiedNamedDownload> {
     timeout(
         Duration::from_secs(600),
-        download(args, socket, private_parent, None, false),
+        download(args, socket, private_parent, requirement, false),
     )
     .await
     .context("named download deadline exceeded; verified agent cache chunks may remain")?
 }
 
 /// Additional consumer bounds, applied to authenticated metadata before receiving bytes.
-pub(super) struct Requirement {
-    pub(super) content_type: &'static str,
+pub(super) struct Requirement<'a> {
+    pub(super) content_type: &'a str,
     pub(super) maximum_bytes: u64,
     pub(super) manifest_id: Option<[u8; 32]>,
 }
 
-impl Requirement {
+impl Requirement<'_> {
     fn check(&self, manifest: &VerifiedManifest) -> Result<()> {
         if manifest.metadata().content_type != self.content_type
             || manifest.length() > self.maximum_bytes
@@ -127,7 +116,7 @@ pub(super) async fn prepare_bounded(
     args: &FetchName,
     socket: &Path,
     private_parent: &Path,
-    requirement: &Requirement,
+    requirement: &Requirement<'_>,
 ) -> Result<VerifiedNamedDownload> {
     timeout(
         Duration::from_secs(600),
@@ -143,7 +132,7 @@ pub(super) async fn prepare_bounded_refresh(
     args: &FetchName,
     socket: &Path,
     private_parent: &Path,
-    requirement: &Requirement,
+    requirement: &Requirement<'_>,
 ) -> Result<VerifiedNamedDownload> {
     timeout(
         Duration::from_secs(600),
@@ -157,7 +146,7 @@ async fn download(
     args: &FetchName,
     socket: &Path,
     private_parent: &Path,
-    requirement: Option<&Requirement>,
+    requirement: Option<&Requirement<'_>>,
     prefer_cached: bool,
 ) -> Result<VerifiedNamedDownload> {
     let query = NameQuery::new(
@@ -208,7 +197,7 @@ pub(super) async fn prepare_local(
     min_revision: u64,
     socket: &Path,
     private_parent: &Path,
-    requirement: &Requirement,
+    requirement: &Requirement<'_>,
 ) -> Result<VerifiedNamedDownload> {
     read_local(publisher, name, min_revision, socket, requirement, || {
         file_target(private_parent)
@@ -248,7 +237,7 @@ async fn read_local<T: DeliveryTarget>(
     name: &str,
     min_revision: u64,
     socket: &Path,
-    requirement: &Requirement,
+    requirement: &Requirement<'_>,
     target: impl FnOnce() -> Result<T>,
 ) -> Result<VerifiedNamedDownload<T>> {
     timeout(Duration::from_secs(30), async {
@@ -318,7 +307,7 @@ async fn receive<T: DeliveryTarget>(
     ready: NamedContentTransferReady,
     query: &NameQuery,
     target: impl FnOnce() -> Result<T>,
-    requirement: Option<&Requirement>,
+    requirement: Option<&Requirement<'_>>,
 ) -> Result<VerifiedNamedDownload<T>> {
     let cache_only = ready.cache_only;
     let signed_manifest = SignedManifest::decode(&ready.manifest)?;

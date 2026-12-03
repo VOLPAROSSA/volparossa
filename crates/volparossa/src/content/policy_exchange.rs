@@ -30,7 +30,7 @@ impl Kind {
             Self::Endorsement => MAX_OBJECT_DECISION_BYTES as u64,
         }
     }
-    fn requirement(self) -> named_download::Requirement {
+    fn requirement(self) -> named_download::Requirement<'static> {
         named_download::Requirement {
             content_type: self.content_type(),
             maximum_bytes: self.maximum_bytes(),
