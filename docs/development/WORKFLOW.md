@@ -58,6 +58,22 @@ Seek authorization for consequential actions outside the agreed scope, including
 private disclosure, real funds, host changes, permission expansion or bypassing
 release controls.
 
+### Reuse across applications
+
+Before adding or extending an application capability, check Core, the shared
+libraries, SDKs and existing adapters for a compatible implementation. Put
+common behavior at the narrowest shared layer and let applications use its
+versioned interface. Apply this across application adapters, installers, update
+verification and delivery, CI workflows, test fixtures and evidence validators.
+Keep account, profile, data and release authority scoped to their owners.
+
+Extract or consolidate in small usable changes when the evidence shows a
+benefit to development time, maintenance or product behavior. Preserve existing
+callers and supported versions during migration. Exercise the common behavior
+once at its owning layer and verify each application's integration on its
+supported surface. Measure recurring cost when it is the reason for sharing,
+and record which other applications can use the improvement.
+
 ### Commit attribution
 
 Use the contributor's verified, account-linked Git identity for new commits.
