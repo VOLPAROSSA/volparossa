@@ -102,6 +102,7 @@ def trial(cli, control, parent, cache, holder_key, holder_peer):
             source = Path(origin)
             bundle = create_bundle(source)
             sha = digest(bundle)
+            maximum_bytes = bundle.stat().st_size
             identity, secret = source / 'identity.key', source / 'passphrase'
             secret.write_text(secrets.token_hex(24) + '\n')
             secret.chmod(0o600)
@@ -125,10 +126,12 @@ def trial(cli, control, parent, cache, holder_key, holder_peer):
         require(not source.exists(), 'publisher directory survived shutdown')
         downloaded = root / 'received.bundle'
         fetched = json.loads(command('content', 'fetch-name', '--publisher-key', key, '--name', NAME,
-            '--min-revision', '1', '--cache', cache, '--local-output', downloaded))
+            '--min-revision', '1', '--cache', cache, '--local-output', downloaded,
+            '--expected-content-type', 'application/octet-stream', '--max-object-bytes', str(maximum_bytes)))
         require(fetched['manifest_id'] == mid and fetched['revision'] == 1 and fetched['publisher_key'] == key
                 and fetched['name'] == NAME and fetched['sha256'] == sha and fetched['provider_peer_ids'] == [holder_peer]
-                and fetched['providers_used'] == 1 and 0 < fetched['bytes'] == fetched['peer_bytes'], 'fresh download did not match the enrolled holder and publication')
+                and fetched['providers_used'] == 1 and maximum_bytes == fetched['bytes'] == fetched['peer_bytes'],
+                'bounded fresh download did not match the enrolled holder and publication')
         restore(root, downloaded, sha, COMMITS)
         raw_bundle = downloaded.read_bytes().hex()
     require(not root.exists(), 'owner fixture cleanup incomplete')

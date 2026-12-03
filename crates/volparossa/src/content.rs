@@ -78,7 +78,7 @@ pub(crate) enum Command {
     /// Ask the agent to discover providers and retrieve through real protected MPTCP routes.
     Fetch(Fetch),
     /// Resolve an explicit public publisher/name and stream verified bytes to your new local file.
-    FetchName(FetchName),
+    FetchName(named_download::Options),
     /// Fetch one explicitly authorized immutable public domain-block snapshot; no browser changes.
     ///
     /// Accepts only ||lowercase.domain^ rules, blank lines and an optional first-line
@@ -1198,10 +1198,10 @@ mod tests {
         let Command::FetchName(args) = *command else {
             panic!("named fetch expected");
         };
-        assert_eq!(args.name, "notes.résumé");
-        assert_eq!(args.min_revision, None);
-        assert!(!args.reuse_cache);
-        assert!(!args.cache_only);
+        assert_eq!(args.query.name, "notes.résumé");
+        assert_eq!(args.query.min_revision, None);
+        assert!(!args.query.reuse_cache);
+        assert!(!args.query.cache_only);
         assert!(crate::Cli::try_parse_from(base.into_iter().chain(["--cache-only"])).is_err());
         let parsed =
             crate::Cli::try_parse_from(base.into_iter().chain(["--cache-only", "--reuse-cache"]))
@@ -1212,7 +1212,7 @@ mod tests {
         let Command::FetchName(args) = *command else {
             panic!("named fetch expected");
         };
-        assert!(args.cache_only && args.reuse_cache);
+        assert!(args.query.cache_only && args.query.reuse_cache);
         assert!(crate::Cli::try_parse_from(&base[..base.len() - 2]).is_err());
         assert!(
             crate::Cli::try_parse_from(base.into_iter().chain(["--min-revision", "0"])).is_err()
