@@ -14,10 +14,18 @@ private_storage_fragments_private() {
             finish) storage_observe_minimum=16 ;;
         esac
     fi
+    storage_app_phase=$1
     set -- timeout --signal=TERM --kill-after=5s "${storage_phase_timeout_seconds:-1500}s" setpriv \
         --reuid="$WORKER_UID" --regid="$WORKER_GID" --groups="$custody_control_gid" \
         --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
         -- python3 -B "$WORK/bin/${storage_fixture_driver:-private-storage-fragments-smoke.py}" "$@"
+    if [ "${CLOUD_PACKAGED_STORAGE:-no}" = yes ] && [ "$storage_app_phase" != cleanup ]; then
+        set -- unshare --mount --propagation private -- /bin/sh -eu -c '
+            mount --bind "$1" /run/volparossa/control
+            shift
+            exec "$@"
+        ' packaged-cloud-owner "$WORK/runtime-client/control" "$@"
+    fi
     if [ "$storage_observe_minimum" -gt 0 ]; then
         set -- python3 -B "$WORK/bin/private-storage-fragments-smoke.py" observe-flows \
             "$binary_directory/volparossa" "$WORK/runtime-exit/control/agent.sock" \

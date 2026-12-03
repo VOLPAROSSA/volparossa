@@ -20,7 +20,7 @@ exec(compile(COLLECTOR, str(RUNNER) + ":diagnostics", "exec"), MODULE)
 CODE = runpy.run_path(str(HERE / "agent-cooperative-code.py"))
 
 
-def selected_topology_argv(scenario, *, mail_update=None):
+def selected_topology_argv(scenario, *, mail_update=None, packaged_cloud=False):
     """Run the actual selector with sudo intercepted, no VM or guest file writes."""
     marker = "topology_scenario=alpha\n"
     selector = marker + DRIVER.split(marker, 1)[1].split("\ntopology_status=$?\n", 1)[0]
@@ -41,7 +41,7 @@ def selected_topology_argv(scenario, *, mail_update=None):
                         "code_manifest_sha256=" + "b" * 64,
                         "browser_filter_manifest_sha256=none", "weather_client_manifest_sha256=none",
                         "studio_evidence_sha256=",
-                        *mail_fixture,
+                        *mail_fixture, *(("shared_storage_mail_sha256=" + "d" * 64,) if packaged_cloud else ()),
                         "exec 3>&1",
                         "guest_phase() { :; }", "sudo() { printf '%s\\0' \"$@\" >&3; }", selector))
     result = subprocess.run(["sh", "-c", script, "test", scenario], capture_output=True, timeout=5, check=True)

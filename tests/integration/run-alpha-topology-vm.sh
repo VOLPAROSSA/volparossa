@@ -17,6 +17,9 @@ package_path=
 paired_mail_bundle=
 shared_mail_bundle=
 shared_mail_sha256=
+shared_storage_apps=
+shared_storage_mail_sha256=
+shared_storage_cloud_sha256=
 mail_update_runtime=
 mail_update_runtime_sha256=
 mail_scheduled_app=
@@ -82,6 +85,7 @@ usage() {
         '         --expected-commit SHA [--scenario alpha|datapath|reciprocity|reciprocity-private-dns|local-link|mixed-link|mpquic-growth|mptcp-growth|mptcp-refill|sharing|download-sharing|wifi-mesh|transaction-abci|wifi-link|uplink-link|crash-recovery|content|content-message|content-https|content-provider|protected-quote|private-storage-peer|private-storage-replicas|signal-backup|signal-backup-fragments|signal-mailbox|private-storage-handoff|private-storage-fragments|private-storage-maintenance|image-snapshot|cloud-private-file|cloud-private-upload|content-custody|content-repair|content-replication|content-mailbox|paired-mail|paired-mail-peers|dns-cache|agent-training|agent-owner-priority|agent-owner-cancel|speech-recognition|agent-private-task|agent-private-code|agent-private-conversation|agent-native-coding|agent-native-editor|agent-private-browser|browser-network|agent-reasoning|agent-artifact|agent-train-cycle|agent-train-loop|agent-artifact-quarantine|agent-jobs|agent-jobs-loss|agent-jobs-follow|agent-jobs-peer-recovery|agent-jobs-ready-queue|agent-jobs-package-queue|agent-public-task|agent-public-document|agent-cooperative-browser|agent-cooperative-browser-discovered|agent-cooperative-mail|agent-cooperative-code|agent-cooperative-code-proposal|agent-public-collection|agent-public-network-sources|agent-task-graph|agent-ready-dag|agent-model-planning|agent-model-task-graph|agent-successor-serving|agent-active-recovery|agent-adapter-aggregation|agent-autonomous-aggregation|agent-policy-assessment]' \
         '       paired-mail and paired-mail-peers also require --paired-mail-bundle PATH for its source-bound native Mail runtime.' \
         '       alpha accepts --shared-mail-bundle PATH SHA256 to verify packaged Mail attachment.' \
+        '       cloud-private-file accepts --shared-storage-apps DIR MAIL_SHA256 CLOUD_SHA256.' \
         '       content-custody accepts --mail-update-runtime PATH --mail-update-runtime-sha256 SHA256 for the bound Mail trial.' \
         '       Add --mail-scheduled-app PATH --mail-scheduled-app-sha256 SHA256 for the user-timer trial.' \
         '       --package is required only for alpha; --mpquic is unnecessary for standalone Wi-Fi/model/private-browser/transaction-TEST proofs.' \
@@ -713,6 +717,13 @@ while [ "$#" -gt 0 ]; do
             shared_mail_sha256=$3
             shift 2
             ;;
+        --shared-storage-apps)
+            [ "$#" -ge 4 ] && [ -z "$shared_storage_apps" ] && [ -n "$2" ] || exit 64
+            shared_storage_apps=$2
+            shared_storage_mail_sha256=$3
+            shared_storage_cloud_sha256=$4
+            shift 3
+            ;;
         --mail-update-runtime)
             if [ "$#" -lt 2 ] || [ -n "$mail_update_runtime" ] || [ -z "$2" ]; then usage >&2; exit 64; fi
             mail_update_runtime=$2
@@ -789,6 +800,21 @@ if [ -n "$shared_mail_bundle" ]; then
     [ -s "$shared_mail_bundle" ] && [ -f "$shared_mail_bundle" ] && [ ! -L "$shared_mail_bundle" ] || exit 64
     [ "$(readlink -f -- "$shared_mail_bundle")" = "$shared_mail_bundle" ] || exit 64
     [ "$(stat -Lc '%s' "$shared_mail_bundle")" -le 536870912 ] || exit 64
+fi
+if [ -n "$shared_storage_apps" ]; then
+    [ "$mode" = execute ] && [ "$scenario" = cloud-private-file ] || exit 64
+    case $shared_storage_apps in /*) ;; *) exit 64 ;; esac
+    [ -d "$shared_storage_apps" ] && [ ! -L "$shared_storage_apps" ] || exit 64
+    [ "$(readlink -f -- "$shared_storage_apps")" = "$shared_storage_apps" ] || exit 64
+    for shared_app in mail cloud; do
+        shared_archive=$shared_storage_apps/$shared_app.tar.gz
+        [ -s "$shared_archive" ] && [ -f "$shared_archive" ] && [ ! -L "$shared_archive" ] || exit 64
+        [ "$(stat -Lc '%s' "$shared_archive")" -le 536870912 ] || exit 64
+    done
+    for shared_digest in "$shared_storage_mail_sha256" "$shared_storage_cloud_sha256"; do
+        case $shared_digest in ''|*[!0-9a-f]*) exit 64 ;; esac
+        [ "${#shared_digest}" -eq 64 ] || exit 64
+    done
 fi
 if [ -n "$mail_update_runtime$mail_update_runtime_sha256" ]; then
     [ "$mode" = execute ] && [ "$scenario" = content-custody ] || exit 64
@@ -1245,6 +1271,14 @@ if [ -n "$shared_mail_bundle" ]; then
     [ "$(stat -Lc '%s' "$SHARED_MAIL_BUNDLE")" -le 536870912 ] || exit 64
     printf '%s  %s\n' "$shared_mail_sha256" "$SHARED_MAIL_BUNDLE" | sha256sum --check --strict -
 fi
+if [ -n "$shared_storage_apps" ]; then
+    SHARED_STORAGE_MAIL=$RUN_DIRECTORY/shared-storage-mail.tar.gz
+    SHARED_STORAGE_CLOUD=$RUN_DIRECTORY/shared-storage-cloud.tar.gz
+    install -m 0600 "$shared_storage_apps/mail.tar.gz" "$SHARED_STORAGE_MAIL"
+    install -m 0600 "$shared_storage_apps/cloud.tar.gz" "$SHARED_STORAGE_CLOUD"
+    printf '%s  %s\n' "$shared_storage_mail_sha256" "$SHARED_STORAGE_MAIL" \
+        "$shared_storage_cloud_sha256" "$SHARED_STORAGE_CLOUD" | sha256sum --check --strict -
+fi
 MAIL_UPDATE_ARCHIVE_SHA256=none
 MAIL_SCHEDULED_APP_SHA256=none
 if [ -n "$mail_update_runtime" ]; then
@@ -1640,7 +1674,8 @@ IMAGE_NAMES = (FRAGMENTS_NAMES - {"private-storage-fragments-smoke.json", "priva
 
 CLOUD_NAMES = (FRAGMENTS_NAMES - {"private-storage-fragments-smoke.json", "private-storage-fragments-evidence.json"}) | {
     "cloud-private-file-smoke.json", "cloud-private-file-evidence.json", "cloud-private-file-provision.json",
-    "cloud-private-file-route-diagnostic.json",
+    "cloud-private-file-route-diagnostic.json", "cloud-private-file-packaged-install.json",
+    "cloud-private-file-packaged-shared-core.json",
 }
 
 UPLOAD_NAMES = (FRAGMENTS_NAMES - {"private-storage-fragments-smoke.json", "private-storage-fragments-evidence.json"}) | {
@@ -2358,6 +2393,8 @@ code_manifest_sha256=none
 mail_update_archive_sha256=none
 mail_scheduled_app_sha256=none
 shared_mail_sha256=none
+shared_storage_mail_sha256=none
+shared_storage_cloud_sha256=none
 mail_update_profile=staging
 browser_filter_archive_sha256=none
 browser_filter_manifest_sha256=none
@@ -2388,6 +2425,21 @@ case $scenario in
             6) studio_evidence_sha256=$6
                case $studio_evidence_sha256 in ''|*[!0-9a-f]*) exit 64 ;; esac
                [ "${#studio_evidence_sha256}" -eq 64 ] || exit 64 ;;
+            *) exit 64 ;;
+        esac
+        ;;
+    cloud-private-file)
+        case $# in
+            5) ;;
+            8)
+                [ "$6" = shared-storage-apps ] || exit 64
+                shared_storage_mail_sha256=$7
+                shared_storage_cloud_sha256=$8
+                for shared_digest in "$shared_storage_mail_sha256" "$shared_storage_cloud_sha256"; do
+                    case $shared_digest in ''|*[!0-9a-f]*) exit 64 ;; esac
+                    [ "${#shared_digest}" -eq 64 ] || exit 64
+                done
+                ;;
             *) exit 64 ;;
         esac
         ;;
@@ -2958,6 +3010,18 @@ if [ "$scenario" = uplink-link ]; then
     tail -c 131072 /home/vpci/egress-netns-test.log
 fi
 mkdir /home/vpci/alpha-output
+if [ "$shared_storage_mail_sha256" != none ]; then
+    guest_phase packaged-cloud-install
+    sudo -n sh ./tests/packaging/stage-shared-storage-apps.sh \
+        /home/vpci/shared-storage-mail.tar.gz "$shared_storage_mail_sha256" \
+        /home/vpci/shared-storage-cloud.tar.gz "$shared_storage_cloud_sha256" \
+        /home/vpci/alpha-output/cloud-private-file-packaged-install.json \
+        >/home/vpci/packaged-cloud-install.stdout 2>/home/vpci/packaged-cloud-install.stderr || {
+            tail -c 8192 /home/vpci/packaged-cloud-install.stderr >&2
+            exit 1
+        }
+    sudo -n chmod 0644 /home/vpci/alpha-output/cloud-private-file-packaged-install.json
+fi
 private_dns_status=0
 if [ "$scenario" = dns-cache ] || [ "$scenario" = reciprocity-private-dns ] || [ "$scenario" = alpha ]; then
     guest_phase private-unbound-preflight
@@ -3044,6 +3108,7 @@ elif [ "$scenario" = cloud-private-upload ]; then
 elif [ "$scenario" = cloud-private-file ]; then
     set -- CLOUD_SOURCE=/opt/volparossa-cloud CLOUD_NODE=/opt/volparossa-node/bin/node \
         CLOUD_REVISION=63bba5d1163a69e1ee6b4218c9e7462d941f22f7
+    [ "${shared_storage_mail_sha256:-none}" = none ] || set -- "$@" CLOUD_PACKAGED_STORAGE=yes
 elif [ "$scenario" = content-custody ] && [ "${mail_update_archive_sha256:-none}" != none ]; then
     if [ "${mail_update_profile:-staging}" = scheduled ]; then
         mail_update_revision=$(python3 -I -B tests/integration/mail-update-runtime.py revision --profile scheduled)
@@ -3410,6 +3475,10 @@ done
 ssh_base sudo -n cloud-init status --wait >/dev/null
 scp_to "$SOURCE_ARCHIVE" /home/vpci/source.tar.gz
 if [ -n "$shared_mail_bundle" ]; then scp_to "$SHARED_MAIL_BUNDLE" /home/vpci/shared-mail.tar.gz; fi
+if [ -n "$shared_storage_apps" ]; then
+    scp_to "$SHARED_STORAGE_MAIL" /home/vpci/shared-storage-mail.tar.gz
+    scp_to "$SHARED_STORAGE_CLOUD" /home/vpci/shared-storage-cloud.tar.gz
+fi
 if [ -n "$mail_update_runtime" ]; then scp_to "$MAIL_UPDATE_ARCHIVE" /home/vpci/mail-update-runtime.tar; fi
 if [ -n "$mail_scheduled_app" ]; then scp_to "$MAIL_SCHEDULED_APP" /home/vpci/mail-scheduled-app.tar.gz; fi
 if [ "$scenario" = paired-mail ] || [ "$scenario" = paired-mail-peers ]; then scp_to "$paired_mail_bundle" /home/vpci/paired-mail-transfer.tar; fi
@@ -3579,6 +3648,12 @@ case $scenario in
     cloud-private-upload)
         set --
         [ "$cloud_owner_resume" = no ] || set -- retained-owner
+        ssh_bounded "$driver_time_bound" /home/vpci/guest-driver.sh "$expected_commit" "$SOURCE_SHA256" \
+            "$MPQUIC_SHA256" "$PACKAGE_SHA256" "$scenario" "$@"
+        ;;
+    cloud-private-file)
+        set --
+        [ -z "$shared_storage_apps" ] || set -- shared-storage-apps "$shared_storage_mail_sha256" "$shared_storage_cloud_sha256"
         ssh_bounded "$driver_time_bound" /home/vpci/guest-driver.sh "$expected_commit" "$SOURCE_SHA256" \
             "$MPQUIC_SHA256" "$PACKAGE_SHA256" "$scenario" "$@"
         ;;

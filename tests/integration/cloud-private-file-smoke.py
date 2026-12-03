@@ -37,7 +37,12 @@ FALSE_CLAIMS = ("opencloud_server_started", "serverless_opencloud_proven", "web_
 EXPORT_NAMES = tuple(name for name in FRAGMENTS["EXPORT_NAMES"] if name not in (
     "private-storage-fragments-smoke.json", "private-storage-fragments-evidence.json")) + (
     "cloud-private-file-smoke.json", "cloud-private-file-evidence.json", "cloud-private-file-provision.json",
-    "cloud-private-file-route-diagnostic.json")
+    "cloud-private-file-route-diagnostic.json", "cloud-private-file-packaged-install.json",
+    "cloud-private-file-packaged-shared-core.json")
+PACKAGED_CORE = "/usr/bin/volparossa"
+PACKAGED_SOCKET = "/run/volparossa/control/agent.sock"
+PACKAGED_MAIL_SETUP = "/usr/lib/volparossa-mail/app/scripts/mail_core_setup.py"
+PACKAGED_CLOUD = "/usr/bin/volparossa-cloud"
 STAGE = "not_started"
 SDK_FAILURE = None
 
@@ -118,12 +123,31 @@ def tools():
 
 def cloud(root, operation, *arguments, expected=0):
     source, node = tools()
-    command = [node, source / "scripts/cloud-file.mjs", operation, "--bundle", root / "bundle"]
+    launcher = [PACKAGED_CLOUD, "cloud-file"] if os.environ.get("CLOUD_PACKAGED_STORAGE") == "yes" else [
+        node, source / "scripts/cloud-file.mjs"]
+    command = [*launcher, operation, "--bundle", root / "bundle"]
     if operation == "import":
         command += ["--source-config", root / "source.private.json"]
     else:
         command += ["--config", root / "storage.json"]
     return process_json([*command, *arguments], expected=expected)
+
+
+def attach_packaged_mail(root: Path, client: str) -> None:
+    canonical = Path(PACKAGED_SOCKET).lstat()
+    fixture_socket = Path(client).lstat()
+    require(stat.S_ISSOCK(canonical.st_mode)
+            and (canonical.st_dev, canonical.st_ino) == (fixture_socket.st_dev, fixture_socket.st_ino),
+            "packaged control socket differs from Storage client")
+    attachment = root / "mail-core.json"
+    response = process_json([sys.executable, "-I", "-B", PACKAGED_MAIL_SETUP, "attach",
+        "--config", attachment, *unlock(root)], deadline=30)
+    require(response["state"] == "connected" and response["reason"] == "shared_core_available",
+            "packaged Mail did not attach")
+    private_file(attachment)
+    require(read(attachment) == dict(executable=PACKAGED_CORE, socket=PACKAGED_SOCKET,
+        identity=str(root / "identity.key"), passphrase=str(root / "passphrase")),
+        "packaged Mail control binding differs")
 
 
 def configure(value):
@@ -226,7 +250,15 @@ def prepare(root, binary, client, provider_a, provider_b, provider_c, key_a, key
     create(root / "fixture.json", json.dumps(dict(**value, source_url=source_url)).encode())
     create(root / "passphrase", base64.b64encode(os.urandom(48)) + b"\n")
     STAGE = "owner_grants"
+    packaged = os.environ.get("CLOUD_PACKAGED_STORAGE") == "yes"
+    if packaged:
+        binary = PACKAGED_CORE
     invoke(binary, client, ["init", *unlock(root)], raw=True)
+    if packaged:
+        STAGE = "packaged_mail_attachment"
+        attach_packaged_mail(root, client)
+        client = PACKAGED_SOCKET
+        STAGE = "owner_grants"
     owner = invoke(binary, client, ["content", "recipient-key", *unlock(root)])["identity_public_key_hex"]
     require(re.fullmatch(r"[0-9a-f]{64}", owner) and owner not in keys, "owner must be distinct")
     for index, (label, socket, key) in enumerate(zip("abc", (provider_a, provider_b, provider_c), keys)):
@@ -246,7 +278,8 @@ def prepare(root, binary, client, provider_a, provider_b, provider_c, key_a, key
     return dict(**value, archive_encryption_proven=True, authenticated_dav_ranges=4,
         source_stopped_and_joined=True, source_credentials_removed=True, private_import_staging_removed=True,
         owner_distinct_from_all_providers=True, grant_payload_bytes=list(geometry["PROVIDER_BYTES"]),
-        grant_max_leases=list(geometry["PROVIDER_LEASES"]), owner_secrets_exported=False)
+        grant_max_leases=list(geometry["PROVIDER_LEASES"]), owner_secrets_exported=False,
+        **({"packaged_mail_attached_to_storage_client": True} if packaged else {}))
 
 
 def raw_status(root, binary, client, keys, phase):

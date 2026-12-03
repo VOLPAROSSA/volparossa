@@ -4286,6 +4286,13 @@ PHASE=agent-launch
 launch_agent() {
     node=$1; namespace=$2
     agent_unit=volparossa-alpha-agent@$node.service
+    agent_executable=$binary_directory/volparossa-agent
+    if [ "${CLOUD_PACKAGED_STORAGE:-no}" = yes ] && [ "$node" = client ]; then
+        [ "$cloud_private_file" = yes ] || fail PACKAGED_CLOUD_SCENARIO_INVALID
+        [ "$(dpkg-query -S /usr/bin/volparossa-agent)" = 'volparossa: /usr/bin/volparossa-agent' ] \
+            || fail PACKAGED_CLOUD_CORE_NOT_INSTALLED
+        agent_executable=/usr/bin/volparossa-agent
+    fi
     agent_log=$WORK/agent-$node.log
     : >"$agent_log"
     chown "$AGENT_UID:$AGENT_GID" "$agent_log"
@@ -4420,7 +4427,7 @@ launch_agent() {
         --property="StandardOutput=append:$agent_log" \
         --property="StandardError=append:$agent_log" \
         "$@" \
-        "$binary_directory/volparossa-agent" >/dev/null
+        "$agent_executable" >/dev/null
 }
 
 if [ "$agent_jobs_peer_recovery" = yes ]; then

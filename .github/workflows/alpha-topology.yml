@@ -47,6 +47,7 @@ on:
           - image-snapshot
           - image-immich
           - cloud-private-file
+          - cloud-packaged-storage
           - cloud-private-upload
           - cloud-private-upload-resume
           - content-repair
@@ -112,7 +113,7 @@ defaults:
     shell: bash
 
 env:
-  VOLPAROSSA_ALPHA_SCENARIO: ${{ inputs.scenario == 'transaction-abci-bank' && 'transaction-abci' || inputs.scenario == 'cloud-private-upload-resume' && 'cloud-private-upload' || inputs.scenario == 'content-provider-map' && 'content-provider' || inputs.scenario == 'content-custody-mail-update' && 'content-custody' || inputs.scenario == 'content-custody-mail-scheduled' && 'content-custody' || inputs.scenario == 'browser-native-source' && 'browser-network' || inputs.scenario || 'datapath' }}
+  VOLPAROSSA_ALPHA_SCENARIO: ${{ inputs.scenario == 'transaction-abci-bank' && 'transaction-abci' || inputs.scenario == 'cloud-private-upload-resume' && 'cloud-private-upload' || inputs.scenario == 'cloud-packaged-storage' && 'cloud-private-file' || inputs.scenario == 'content-provider-map' && 'content-provider' || inputs.scenario == 'content-custody-mail-update' && 'content-custody' || inputs.scenario == 'content-custody-mail-scheduled' && 'content-custody' || inputs.scenario == 'browser-native-source' && 'browser-network' || inputs.scenario || 'datapath' }}
   VOLPAROSSA_CLOUD_UPLOAD_PROFILE: ${{ inputs.scenario == 'cloud-private-upload-resume' && 'retained-owner' || 'ordinary' }}
   VOLPAROSSA_NATIVE_BROWSER_SOURCE: ${{ inputs.scenario == 'browser-native-source' && 'true' || 'false' }}
   VOLPAROSSA_MAIL_UPDATE_PROFILE: ${{ inputs.scenario == 'content-custody-mail-scheduled' && 'scheduled' || 'staging' }}
@@ -651,6 +652,18 @@ jobs:
           digest=$(jq -er '.[0].files["volparossa-mail-debian13-amd64.tar.gz"].sha256' "$record")
           printf 'archive_sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
 
+      - name: Retrieve the original Mail and Cloud installer pair
+        if: inputs.scenario == 'cloud-packaged-storage'
+        id: shared_storage_apps
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          record=tests/packaging/shared-storage-app-pins.json
+          python3 -B tests/packaging/original-actions-artifacts.py "$record" "$RUNNER_TEMP/shared-storage-apps"
+          printf 'mail_sha256=%s\n' "$(jq -er '.[0].files["volparossa-mail-debian13-amd64.tar.gz"].sha256' "$record")" >>"$GITHUB_OUTPUT"
+          printf 'cloud_sha256=%s\n' "$(jq -er '.[1].files["volparossa-cloud-debian13-amd64.tar.gz"].sha256' "$record")" >>"$GITHUB_OUTPUT"
+
       - name: Download and verify pinned Debian 13 image
         run: |
           set -euo pipefail
@@ -691,6 +704,9 @@ jobs:
           MAIL_UPDATE_ARCHIVE_SHA256: ${{ steps.mail_update_runtime.outputs.archive_sha256 }}
           MAIL_SCHEDULED_APP_SHA256: ${{ steps.mail_scheduled_app.outputs.archive_sha256 }}
           MAIL_SHARED_ATTACHMENT_SHA256: ${{ steps.mail_shared_bundle.outputs.archive_sha256 }}
+          PACKAGED_STORAGE_REQUESTED: ${{ inputs.scenario == 'cloud-packaged-storage' }}
+          PACKAGED_STORAGE_MAIL_SHA256: ${{ steps.shared_storage_apps.outputs.mail_sha256 }}
+          PACKAGED_STORAGE_CLOUD_SHA256: ${{ steps.shared_storage_apps.outputs.cloud_sha256 }}
         run: |
           set -euo pipefail
           runner_uid=$(id -u)
@@ -720,6 +736,10 @@ jobs:
           cloud_args=()
           if test "$VOLPAROSSA_CLOUD_UPLOAD_PROFILE" = retained-owner; then
             cloud_args=(--cloud-owner-resume)
+          fi
+          if [[ $PACKAGED_STORAGE_REQUESTED == true ]]; then
+            cloud_args+=(--shared-storage-apps "$RUNNER_TEMP/shared-storage-apps"
+              "$PACKAGED_STORAGE_MAIL_SHA256" "$PACKAGED_STORAGE_CLOUD_SHA256")
           fi
           if test "$VOLPAROSSA_ALPHA_SCENARIO" = agent-native-coding; then
             coding_args=(--native-runtime "$VOLPAROSSA_NATIVE_RUNTIME")
@@ -1585,6 +1605,29 @@ jobs:
             "$(jq -r '.host_state.before_sha256' "$report")"
           test "$(sha256sum "$VOLPAROSSA_ALPHA_OUTPUT/host-state-after.json" | cut -d" " -f1)" = \
             "$(jq -r '.host_state.after_sha256' "$report")"
+
+      - name: Require packaged Cloud storage and Mail attachment on the same live Core
+        if: always() && inputs.scenario == 'cloud-packaged-storage'
+        env:
+          TOPOLOGY_EXIT_CODE: ${{ steps.topology.outputs.exit_code }}
+          PACKAGED_STORAGE_MAIL_SHA256: ${{ steps.shared_storage_apps.outputs.mail_sha256 }}
+          PACKAGED_STORAGE_CLOUD_SHA256: ${{ steps.shared_storage_apps.outputs.cloud_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$TOPOLOGY_EXIT_CODE" = 0
+          [[ $PACKAGED_STORAGE_MAIL_SHA256 =~ ^[0-9a-f]{64}$ ]]
+          [[ $PACKAGED_STORAGE_CLOUD_SHA256 =~ ^[0-9a-f]{64}$ ]]
+          jq -es --arg mail "$PACKAGED_STORAGE_MAIL_SHA256" --arg cloud "$PACKAGED_STORAGE_CLOUD_SHA256" '
+            length == 2 and (.[0] as $install | .[1] as $connected |
+            ($install.agent_sha256 | test("^[0-9a-f]{64}$")) and
+            $install == {schema_version:1,mail:"0.1.7-3",cloud:"0.1.0~dev1",core:"0.1.0-1",
+              mail_archive_sha256:$mail,cloud_archive_sha256:$cloud,agent_sha256:$install.agent_sha256,
+              cloud_reused_core:true,production_units_stopped:true} and
+            $connected == {schema_version:1,agent_sha256:$install.agent_sha256,
+              same_client_process_and_socket:true,core_identity_preserved:true,
+              mail_attached:true,protected_cloud_storage_completed:true})
+          ' "$VOLPAROSSA_ALPHA_OUTPUT/cloud-private-file-packaged-install.json" \
+            "$VOLPAROSSA_ALPHA_OUTPUT/cloud-private-file-packaged-shared-core.json" >/dev/null
 
       - name: Require encrypted Image snapshot, real protected fragments, restoration and cleanup
         if: always() && env.VOLPAROSSA_ALPHA_SCENARIO == 'image-snapshot'

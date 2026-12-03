@@ -537,6 +537,7 @@ scenario_selector = next(line.strip() for line in workflow.splitlines()
 assert scenario_selector == (
     "VOLPAROSSA_ALPHA_SCENARIO: ${{ inputs.scenario == 'transaction-abci-bank' && 'transaction-abci' || "
     "inputs.scenario == 'cloud-private-upload-resume' && 'cloud-private-upload' || "
+    "inputs.scenario == 'cloud-packaged-storage' && 'cloud-private-file' || "
     "inputs.scenario == 'content-provider-map' && 'content-provider' || "
     "inputs.scenario == 'content-custody-mail-update' && 'content-custody' || "
     "inputs.scenario == 'content-custody-mail-scheduled' && 'content-custody' || "

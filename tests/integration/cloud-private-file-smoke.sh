@@ -3,6 +3,16 @@
 # Sourced only by the explicit disposable KVM topology.
 # shellcheck disable=SC2154,SC2034
 
+packaged_cloud_client_identity() {
+    package_agent_pid=$(systemctl show --property=MainPID --value volparossa-alpha-agent@client.service)
+    case $package_agent_pid in ''|0|*[!0-9]*) return 1 ;; esac
+    [ "$(readlink "/proc/$package_agent_pid/exe")" = /usr/bin/volparossa-agent ] || return 1
+    package_socket=$WORK/runtime-client/control/agent.sock
+    [ -S "$package_socket" ] && [ ! -L "$package_socket" ] || return 1
+    printf '%s\n' "$package_agent_pid" "$(stat -Lc '%d:%i' "$package_socket")"
+    sha256sum /usr/bin/volparossa /usr/bin/volparossa-agent "$WORK/state-client/identity.key"
+}
+
 cloud_private_file_run() {
     # Keep GnuPG's private Unix socket below sockaddr_un's path limit. This is
     # inside the exact disposable WORK tree, never an external /tmp shortcut.
@@ -26,7 +36,27 @@ cloud_private_file_run() {
         fail CLOUD_PROVISION_MISSING
     fi
     install -o root -g root -m 0600 "$CLOUD_SOURCE/provision.json" "$WORK/cloud-private-file-provision.json"
+    case ${CLOUD_PACKAGED_STORAGE:-no} in
+        no) ;;
+        yes)
+            packaged_cloud_client_identity >"$WORK/packaged-cloud-before" \
+                || fail PACKAGED_CLOUD_CLIENT_IDENTITY_UNAVAILABLE
+            ;;
+        *) fail PACKAGED_CLOUD_MODE_INVALID ;;
+    esac
     private_storage_fragments_run
+    if [ "${CLOUD_PACKAGED_STORAGE:-no}" = yes ]; then
+        packaged_cloud_client_identity >"$WORK/packaged-cloud-after" \
+            || fail PACKAGED_CLOUD_CLIENT_IDENTITY_UNAVAILABLE
+        cmp -s "$WORK/packaged-cloud-before" "$WORK/packaged-cloud-after" \
+            || fail PACKAGED_CLOUD_CLIENT_CHANGED
+        jq -e '.packaged_mail_attached_to_storage_client == true' \
+            "$WORK/private-storage-fragments-prepare.json" >/dev/null || fail PACKAGED_CLOUD_MAIL_UNBOUND
+        jq -n --arg agent "$(sha256sum </usr/bin/volparossa-agent | cut -d ' ' -f1)" '
+          {schema_version:1,agent_sha256:$agent,same_client_process_and_socket:true,
+           core_identity_preserved:true,mail_attached:true,protected_cloud_storage_completed:true}
+        ' >"$WORK/cloud-private-file-packaged-shared-core.json"
+    fi
     # The worker has proved private cleanup; root removes only the empty parent.
     rmdir "$storage_owner_parent" || fail CLOUD_OWNER_PARENT_CLEANUP_FAILED
 }
