@@ -366,6 +366,12 @@ async fn public_serve_active_owns_slot_until_confirmed_pre_dispatch_cancellation
     );
     assert!(result.cleanup_confirmed);
     assert!(!task_root.join("input.txt").exists());
+    let archive_root = tempfile::tempdir().unwrap();
+    fs::set_permissions(archive_root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let task_name = task_root.file_name().unwrap().to_str().unwrap();
+    archive::archive_task(root.path(), archive_root.path(), task_name).unwrap();
+    assert!(archive_root.path().join(task_name).is_dir());
+    assert!(!task_root.exists());
     assert!(!gate.is_closed());
     assert_eq!(gate.available_permits(), 1);
     assert!(!root.path().join(".cleanup-unconfirmed").exists());
@@ -401,17 +407,54 @@ async fn public_serve_active_abort_latches_unconfirmed_cleanup() {
 }
 
 #[test]
-fn public_serve_retained_task_bound_preserves_existing_data() {
+fn public_serve_archive_restores_admission_without_discarding_data() {
     let root = tempfile::tempdir().unwrap();
-    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let archive_root = tempfile::tempdir().unwrap();
+    for path in [root.path(), archive_root.path()] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
     let first = new_task(root.path()).unwrap();
     fs::write(first.join("input.txt"), "retained public input").unwrap();
-    for _ in 1..MAX_RETAINED_TASKS {
+    let incomplete = new_task(root.path()).unwrap();
+    for _ in 2..MAX_RETAINED_TASKS {
         new_task(root.path()).unwrap();
     }
     assert!(new_task(root.path()).is_err());
+    let incomplete_name = incomplete.file_name().unwrap().to_str().unwrap();
     assert_eq!(
-        fs::read_to_string(first.join("input.txt")).unwrap(),
+        archive::archive_task(root.path(), archive_root.path(), incomplete_name)
+            .unwrap_err()
+            .to_string(),
+        "public_ipc_archive_cleanup_unconfirmed"
+    );
+    archive::mark_confirmed(&first).unwrap();
+    let first_name = first.file_name().unwrap().to_str().unwrap();
+    let archive_first = || archive::archive_task(root.path(), archive_root.path(), first_name);
+    let state = open_private_directory(root.path()).unwrap();
+    let lock = state_lock(&state).unwrap();
+    assert_eq!(
+        archive_first().unwrap_err().to_string(),
+        "public_ipc_state_busy"
+    );
+    drop(lock);
+    let archived_task = archive_root.path().join(first_name);
+    fs::create_dir(&archived_task).unwrap();
+    assert_eq!(
+        archive_first().unwrap_err().to_string(),
+        "public_ipc_archive_rename"
+    );
+    fs::remove_dir(&archived_task).unwrap();
+    fs::write(root.path().join(".cleanup-unconfirmed"), b"keep quarantine").unwrap();
+    archive_first().unwrap();
+    assert_eq!(
+        fs::read_to_string(archived_task.join("input.txt")).unwrap(),
         "retained public input"
     );
+    assert!(!first.exists());
+    assert!(incomplete.is_dir());
+    assert_eq!(
+        fs::read(root.path().join(".cleanup-unconfirmed")).unwrap(),
+        b"keep quarantine"
+    );
+    assert!(new_task(root.path()).is_ok());
 }

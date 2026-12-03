@@ -9,8 +9,19 @@ its route-continuity check. [Hosted trial](https://github.com/VOLPAROSSA/volparo
 The public browser integration has a separate socket and panel from private local
 compute. `ask(question, context)` prefills the panel only. Sending requires a supported
 content license, rights confirmation and explicit public-content consent. Public input
-and signed execution receipts remain in the owner's private task directory until the
-owner removes it; peer cancellation is not a global-erasure guarantee.
+and signed execution receipts remain in the owner's private task directory. Peer
+cancellation does not guarantee global erasure.
+
+The service reaches its admission bound at 32 retained tasks or over 256 MiB
+of retained data. To make room while preserving evidence, stop the public
+service and use `volparossa compute public-archive --state-parent /path/to/state
+--archive-directory /path/to/archive --task task-<id>` as the service owner.
+Select the exact `task-…` directory containing `.cleanup-confirmed`. The archive
+must already exist, be mode 0700 and on the same filesystem, and be separate
+from the state directory. The command moves the whole directory and refuses to
+replace existing data. Tasks without a confirmation marker, including tasks
+from older versions, stay available for manual reconciliation. Archival never
+clears the service's cleanup quarantine.
 
 The disposable `agent-cooperative-browser` scenario joins three actual components:
 

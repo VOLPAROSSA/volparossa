@@ -1,6 +1,7 @@
 //! Same-owner public cooperation through the real document/synthesis coordinator.
 //! Unlike `private_serve`, explicitly authorized inputs are published to selected peers.
 
+pub(super) mod archive;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -8,6 +9,7 @@ mod wire;
 use super::{peer::document::public as backend, private_directory};
 use anyhow::{Context as _, Result, ensure};
 use clap::Args;
+use rustix::fs::{Mode, OFlags, open, openat};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
@@ -31,6 +33,9 @@ use tokio::{
 const MAX_CONNECTIONS: usize = 8;
 const MAX_RETAINED_TASKS: usize = 32;
 const MAX_RETAINED_BYTES: u64 = 256 * 1024 * 1024;
+const OPEN_DIRECTORY: OFlags = OFlags::RDONLY
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::NOFOLLOW);
 
 #[derive(Debug, Args)]
 pub(crate) struct Options {
@@ -106,15 +111,29 @@ impl Drop for SocketGuard {
     }
 }
 
-fn state_lock(parent: &Path) -> Result<nix::fcntl::Flock<fs::File>> {
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(parent.join(".service.lock"))?;
+fn open_private_directory(path: &Path) -> Result<fs::File> {
+    private_directory(path)?;
+    let directory = fs::File::from(open(path, OPEN_DIRECTORY, Mode::empty())?);
+    validate_private_directory(&directory)?;
+    Ok(directory)
+}
+
+fn validate_private_directory(directory: &fs::File) -> Result<()> {
+    let info = directory.metadata()?;
+    ensure!(
+        info.uid() == nix::unistd::geteuid().as_raw() && info.mode() & 0o777 == 0o700,
+        "compute_directory_not_private"
+    );
+    Ok(())
+}
+
+fn state_lock(parent: &fs::File) -> Result<nix::fcntl::Flock<fs::File>> {
+    let file = fs::File::from(openat(
+        parent,
+        ".service.lock",
+        OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+        Mode::RUSR | Mode::WUSR,
+    )?);
     let info = file.metadata()?;
     ensure!(
         info.is_file()
@@ -237,6 +256,9 @@ impl Active {
                 .await
             };
             slot.confirmed = result.cleanup_confirmed;
+            if slot.confirmed && archive::mark_confirmed(&root).is_err() {
+                tracing::warn!("public compute task could not be marked for archival");
+            }
             // Capture the whole guard, not just its Copy `confirmed` field.
             // Otherwise disjoint async capture drops the guard at start() return
             // and quarantines admission before the backend has even run.
@@ -420,6 +442,15 @@ async fn run_inner(options: Options, agent_socket: &Path) -> Result<()> {
         agent_socket: agent_socket.to_owned(),
         max_task_seconds: options.max_task_seconds,
     });
+    let _lock = if options.execute {
+        ensure!(
+            !nix::unistd::geteuid().is_root(),
+            "compute_unprivileged_user_required"
+        );
+        Some(state_lock(&open_private_directory(&config.state_parent)?)?)
+    } else {
+        None
+    };
     if fs::symlink_metadata(config.state_parent.join(".cleanup-unconfirmed")).is_ok() {
         gate.close();
     }
@@ -431,11 +462,6 @@ async fn run_inner(options: Options, agent_socket: &Path) -> Result<()> {
         );
         return Ok(());
     }
-    ensure!(
-        !nix::unistd::geteuid().is_root(),
-        "compute_unprivileged_user_required"
-    );
-    let _lock = state_lock(&config.state_parent)?;
     let listener = UnixListener::bind(&options.socket)?;
     let info = fs::symlink_metadata(&options.socket)?;
     let guard = SocketGuard {

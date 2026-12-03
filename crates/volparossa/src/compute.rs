@@ -64,6 +64,8 @@ pub(crate) enum Command {
     ResidentPublicTrial(Box<resident_guest::public_trial::Options>),
     /// Serve explicitly public questions using selected real peers and checked synthesis.
     PublicServe(Box<public_serve::Options>),
+    /// Archive one public compute task whose execution cleanup was confirmed.
+    PublicArchive(Box<public_serve::archive::Options>),
     /// Fetch one explicitly selected signed public training source, train, and pack an adapter.
     TrainCycle(Box<train_cycle::Options>),
     /// Autonomously cycle through explicitly selected public sources using spare capacity.
@@ -193,6 +195,7 @@ pub(crate) async fn run(command: Command, socket: &Path) -> Result<()> {
             return resident_guest::public_trial::run(*options).await;
         }
         Command::PublicServe(options) => return public_serve::run(*options, socket).await,
+        Command::PublicArchive(options) => return public_serve::archive::run(&options),
         Command::TrainCycle(options) => return train_cycle::run(&options, socket).await,
         Command::TrainLoop(options) => return train_loop::run(&options, socket).await,
         Command::AggregateAdapters(options) => {
