@@ -47,7 +47,10 @@ impl PackageState {
 
 fn system_command(executable: &str) -> Command {
     let mut command = Command::new(executable);
-    command.env_clear().env("LC_ALL", "C");
+    command
+        .env_clear()
+        .env("LC_ALL", "C")
+        .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin");
     command
 }
 
@@ -242,6 +245,8 @@ pub(super) fn apt(archives: &[PathBuf], guard: Option<String>) -> Result<()> {
     }
     let status = command
         .args([
+            "-o",
+            "APT::Get::AllowUnauthenticated=false",
             "--no-upgrade",
             "--no-remove",
             "--no-install-recommends",
