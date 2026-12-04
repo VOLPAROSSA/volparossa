@@ -579,6 +579,31 @@ jobs:
           bash tests/integration/native-coding-apparmor.sh "$GITHUB_SHA"
           printf 'VOLPAROSSA_NATIVE_RUNTIME=%s\n' /opt/volparossa-native-coding-build/native-runtime.tar.gz >>"$GITHUB_ENV"
 
+      - name: Retrieve the published split Core package
+        if: inputs.mail_release && inputs.scenario == 'alpha'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          packages="$RUNNER_TEMP/volparossa-core-migration"
+          install -d "$packages"
+          base=https://github.com/VOLPAROSSA/volparossa/releases/download/v0.1.0-2
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --retry 3 --retry-max-time 80 --max-time 30 --output "$packages/$2" "$base/$1"
+          }
+          if ! fetch volparossa_0.1.0-2_amd64.deb old-core.deb ||
+             ! fetch volparossa-private-dns-worker_0.1.0-2_amd64.deb old-worker.deb; then
+            python3 -B tests/packaging/original-actions-artifacts.py \
+              tests/packaging/core-split-migration-pins.json "$packages/verified-split"
+            install -m 0644 "$packages/verified-split/core.deb" "$packages/old-core.deb"
+            install -m 0644 "$packages/verified-split/private-dns-worker.deb" "$packages/old-worker.deb"
+          fi
+          printf '%s  %s\n' \
+            a515b3e85079a02d23f7465c5fd46fce177bf07c2215a62ec54a70e46a55735c "$packages/old-core.deb" \
+            4e62884ec6320cadf08c5c4b3766e99d7d44804390df5d4d4499c761fd3ee1b1 "$packages/old-worker.deb" \
+            | sha256sum --check --strict
+
       - name: Build exact pinned mqvpn/xquic runtime
         if: env.VOLPAROSSA_ALPHA_SCENARIO != 'wifi-mesh' && env.VOLPAROSSA_ALPHA_SCENARIO != 'transaction-abci' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-training' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-owner-priority' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-owner-cancel' && env.VOLPAROSSA_ALPHA_SCENARIO != 'speech-recognition' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-task' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-code' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-conversation' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-native-coding' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-private-browser' && env.VOLPAROSSA_ALPHA_SCENARIO != 'agent-reasoning'
         run: |
@@ -693,16 +718,7 @@ jobs:
         run: |
           set -euo pipefail
           packages="$RUNNER_TEMP/volparossa-core-migration"
-          install -d "$packages"
           install -m 0644 "$VOLPAROSSA_ALPHA_PACKAGE" "$packages/new-core.deb"
-          base=https://github.com/VOLPAROSSA/volparossa/releases/download/v0.1.0-2
-          fetch() {
-            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-              --max-time 120 --output "$packages/$2" "$base/$1"
-            printf '%s  %s\n' "$3" "$packages/$2" | sha256sum --check --strict
-          }
-          fetch volparossa_0.1.0-2_amd64.deb old-core.deb a515b3e85079a02d23f7465c5fd46fce177bf07c2215a62ec54a70e46a55735c
-          fetch volparossa-private-dns-worker_0.1.0-2_amd64.deb old-worker.deb 4e62884ec6320cadf08c5c4b3766e99d7d44804390df5d4d4499c761fd3ee1b1
           docker run --rm --platform linux/amd64 \
             --mount "type=bind,source=$packages,target=/packages,readonly" \
             debian:13-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d \
