@@ -619,7 +619,15 @@ jobs:
             debian:13-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d \
             sh -euc '
               apt-get update
-              apt-get install -y --no-install-recommends cmake gcc libc6-dev make pkg-config libunbound-dev dns-root-data
+              apt-get install -y --no-install-recommends ca-certificates
+              snapshot=https://snapshot.debian.org/file
+              cd /tmp
+              /usr/lib/apt/apt-helper download-file "$snapshot/fffa33bbd0a61f827ee9179d5cba212a2c47a799" \
+                libunbound8_1.26.1-0+deb13u1_amd64.deb SHA256:2331c4c305f68aab91dbe16245bd76c0e0edc532353b3ce52accad71d24dfbb3
+              /usr/lib/apt/apt-helper download-file "$snapshot/a1a39026315f2d89a2cfa2c8e7bebfb49ed7ea81" \
+                libunbound-dev_1.26.1-0+deb13u1_amd64.deb SHA256:e909714ea6d39833cf42e8e48f3dbe68a42147d8853850e7848769d7fd5a3d12
+              apt-get install -y --no-install-recommends cmake gcc libc6-dev make pkg-config dns-root-data \
+                ./libunbound8_1.26.1-0+deb13u1_amd64.deb ./libunbound-dev_1.26.1-0+deb13u1_amd64.deb
               install -d -o nobody -g nogroup /output/first /output/second
               for build in first second; do
                   runuser -u nobody -- sh /source/packaging/build-private-dns-worker-deb.sh --binary "/output/$build"
