@@ -2,26 +2,20 @@
   {
     "repository": "VOLPAROSSA/volparossa",
     "workflow": ".github/workflows/alpha-topology.yml",
-    "revision": "5322059b232de5d6e5c4fd15bf0d0931fe3f2954",
-    "run": 47216245130,
+    "revision": "c97bc1f960ed91692d3d4dc8e4231ff7edf52e13",
+    "run": 47333716850,
     "attempt": 1,
-    "artifact": 15781457457,
-    "name": "volparossa-core-debian13-amd64-5322059b232de5d6e5c4fd15bf0d0931fe3f2954-1",
-    "bytes": 23221719,
-    "sha256": "fa0c5c7e732ac2d9e752bf23a150048ec027d128be3aec9370ca9b40356b44d1",
+    "artifact": 15844016280,
+    "name": "volparossa-core-debian13-amd64-c97bc1f960ed91692d3d4dc8e4231ff7edf52e13-1",
+    "bytes": 23175807,
+    "sha256": "e1887d1c03412ecf4b8834fd4bb52bd321828c1c4ce05404b497161a7bccd987",
     "files": {
-      "volparossa_0.1.0-2_amd64.deb": {
-        "bytes": 23167556,
-        "sha256": "a515b3e85079a02d23f7465c5fd46fce177bf07c2215a62ec54a70e46a55735c",
+      "volparossa_0.1.0-3_amd64.deb": {
+        "bytes": 23175380,
+        "sha256": "83a7190b93df1319421a42fbcec9f959c49e5a05ccaaebfcdc92a0fcfda63058",
         "output": "core.deb"
       },
-      "volparossa_0.1.0-2_amd64.deb.sha256": {"bytes": 95},
-      "volparossa-private-dns-worker_0.1.0-2_amd64.deb": {
-        "bytes": 53236,
-        "sha256": "4e62884ec6320cadf08c5c4b3766e99d7d44804390df5d4d4499c761fd3ee1b1",
-        "output": "private-dns-worker.deb"
-      },
-      "volparossa-private-dns-worker_0.1.0-2_amd64.deb.sha256": {"bytes": 114}
+      "volparossa_0.1.0-3_amd64.deb.sha256": {"bytes": 95}
     }
   },
   {
