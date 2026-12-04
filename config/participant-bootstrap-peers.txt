@@ -1,0 +1,3 @@
+# Public Core contacts included in the release build.
+# One numeric TCP or QUIC multiaddress ending in /p2p/<peer-id> per line.
+# Add contacts only with the consent of their operators.

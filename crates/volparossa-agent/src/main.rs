@@ -1,14 +1,31 @@
 //! `volparossa-agent` executable entry point.
 
-use std::process::ExitCode;
+use std::{path::Path, process::ExitCode};
 
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
-use volparossa_agent::{Agent, AgentPaths};
+use volparossa_agent::{Agent, AgentPaths, serve_participant};
 
 #[tokio::main]
 async fn main() -> ExitCode {
     initialize_tracing();
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    match arguments.as_slice() {
+        [option, directory] if option == "--discovery-only" => {
+            return match serve_participant(Path::new(directory), shutdown_signal()).await {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    tracing::error!(
+                        diagnostic_code = error.diagnostic_code(),
+                        "participant discovery failed"
+                    );
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        [] => {}
+        _ => return ExitCode::FAILURE,
+    }
     let paths = match AgentPaths::from_environment() {
         Ok(paths) => paths,
         Err(error) => {
