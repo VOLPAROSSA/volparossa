@@ -45,10 +45,11 @@ core_version=$(dpkg-deb --field "$bundle/core.deb" Version)
 first_version=$(dpkg-deb --field "$bundle/app.deb" Version)
 
 require_absent() {
-    if dpkg-query -W "$1" >/dev/null 2>&1; then
-        printf 'Unexpected package: %s\n' "$1" >&2
-        exit 1
-    fi
+    package_status=$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null || true)
+    case "$package_status" in
+        ''|not-installed) ;;
+        *) printf 'Unexpected package state: %s (%s)\n' "$1" "$package_status" >&2; exit 1 ;;
+    esac
 }
 
 require_installed() {
