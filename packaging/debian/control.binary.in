@@ -5,8 +5,10 @@ Priority: optional
 Architecture: @ARCHITECTURE@
 Maintainer: VOLPAROSSA contributors
 Installed-Size: @INSTALLED_SIZE@
-Depends: volparossa-private-dns-worker (= @VERSION@), ca-certificates, libc6 (>= 2.36), libstdc++6, libgcc-s1, systemd, iproute2, nftables
-Provides: volparossa-core-apps (= 1)
+Depends: libunbound8 (>= 1.26.1), dns-root-data, ca-certificates, libc6 (>= 2.36), libstdc++6, libgcc-s1, systemd, iproute2, nftables
+Breaks: volparossa-private-dns-worker (<= 0.1.0-3)
+Replaces: volparossa-private-dns-worker (<= 0.1.0-3)
+Provides: volparossa-core-apps (= 1), volparossa-core-dns (= 1)
 Recommends: wireguard-tools
 Description: decentralised policy-enforcing VPN overlay (development build)
  VOLPAROSSA targets client-to-relay-to-exit paths using kernel WireGuard,

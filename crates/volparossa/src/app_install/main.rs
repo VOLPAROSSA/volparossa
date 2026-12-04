@@ -10,7 +10,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use clap::Parser;
 
 use bundle::Bundle;
-use compatibility::{CONTRACT, check_packages, unmanaged_path};
+use compatibility::{CONTRACT, check_packages, embedded_dns, unmanaged_path};
 use debian::{CORE, DNS, PackageState, Transaction};
 
 #[derive(Parser)]
@@ -78,7 +78,7 @@ fn select_app(
 enum CoreSelection {
     Install {
         core: PathBuf,
-        dns: PathBuf,
+        dns: Option<PathBuf>,
         version: String,
     },
     Reuse {
@@ -95,7 +95,9 @@ impl CoreSelection {
 
     fn arguments(&self) -> Vec<PathBuf> {
         match self {
-            Self::Install { core, dns, .. } => vec![core.clone(), dns.clone()],
+            Self::Install { core, dns, .. } => {
+                std::iter::once(core.clone()).chain(dns.clone()).collect()
+            }
             Self::Reuse { version } => vec![PathBuf::from(format!("{CORE}={version}"))],
         }
     }
@@ -114,22 +116,33 @@ fn select_core(bundle: &Bundle, transaction: &Transaction) -> Result<CoreSelecti
     }
     let (core, dns) = bundle.stage_core()?;
     let core_package = debian::archive(&core, CORE)?;
-    let dns_package = debian::archive(&dns, DNS)?;
     ensure!(
-        core_package.architecture == "amd64"
-            && dns_package.architecture == "amd64"
-            && core_package.version == dns_package.version
-            && debian::relation(&core_package.provides, CONTRACT)
-            && debian::relation(
-                &core_package.depends,
-                &format!("{DNS} (= {})", core_package.version)
-            ),
-        "bundled Core and DNS worker do not implement the application contract"
+        core_package.architecture == "amd64" && debian::relation(&core_package.provides, CONTRACT),
+        "bundled Core does not implement the application contract"
     );
-    if matches!(transaction.dns, PackageState::Installed(_)) {
-        transaction
-            .dns
-            .require_amd64_version(DNS, &core_package.version)?;
+    match (embedded_dns(&core_package), &dns) {
+        (true, None) => ensure!(
+            matches!(transaction.dns, PackageState::Absent),
+            "an orphaned DNS worker package is installed; inspect it before installing Core"
+        ),
+        (false, Some(dns)) => {
+            let dns = debian::archive(dns, DNS)?;
+            ensure!(
+                dns.architecture == "amd64"
+                    && dns.version == core_package.version
+                    && debian::relation(
+                        &core_package.depends,
+                        &format!("{DNS} (= {})", core_package.version)
+                    ),
+                "bundled Core and DNS worker do not implement the split-package contract"
+            );
+            if matches!(transaction.dns, PackageState::Installed(_)) {
+                transaction
+                    .dns
+                    .require_amd64_version(DNS, &core_package.version)?;
+            }
+        }
+        _ => bail!("bundled Core DNS capability differs from the application manifest"),
     }
     Ok(CoreSelection::Install {
         core,
@@ -198,7 +211,9 @@ fn main() -> Result<()> {
         }
         if let CoreSelection::Install { core, dns, .. } = &core {
             required.push(core.clone());
-            if matches!(transaction.dns, PackageState::Absent) {
+            if let Some(dns) = dns
+                && matches!(transaction.dns, PackageState::Absent)
+            {
                 required.push(dns.clone());
             }
         }
@@ -212,7 +227,7 @@ fn main() -> Result<()> {
         let worker = debian::installed(DNS)?;
         ensure!(
             check_packages(&installed, &worker).version()? == Some(core.version()),
-            "APT did not retain the selected compatible Core package pair"
+            "APT did not retain the selected compatible Core"
         );
         debian::installed(bundle.app_name())?
             .require_version(bundle.app_name(), &app_package.version)?;

@@ -15,7 +15,8 @@ usage() {
         'Preview is the non-writing default. --build performs the explicit non-root build.' \
         '--build-mail builds the Mail core without model compute and quote services.' \
         '--stage-built packages existing exact-source development binaries; it is not a release build.' \
-        'That mode requires VOLPAROSSA_PACKAGE_SOURCE_REVISION (40 lowercase hex characters).'
+        'Set VOLPAROSSA_PACKAGE_DNS_WORKER to an absolute path to the same-source Debian DNS worker binary.' \
+        'The staging mode requires both that path and VOLPAROSSA_PACKAGE_SOURCE_REVISION (40 lowercase hex characters).'
 }
 
 case "$#" in
@@ -163,6 +164,18 @@ cleanup_staging() {
 trap cleanup_staging EXIT
 trap 'exit 130' HUP INT TERM
 
+dns_worker=${VOLPAROSSA_PACKAGE_DNS_WORKER:-}
+if [ -z "$dns_worker" ]; then
+    [ "$mode" != stage-built ] || { printf '%s\n' 'The staged DNS worker binary is required.' >&2; exit 65; }
+    sh "$script_directory/build-private-dns-worker-deb.sh" --binary "$staging_parent/dns-build"
+    dns_worker=$staging_parent/dns-build/volparossa-dns-worker
+fi
+case $dns_worker in /*) ;; *) exit 65 ;; esac
+if [ ! -f "$dns_worker" ] || [ -L "$dns_worker" ] || [ ! -x "$dns_worker" ]; then
+    printf 'Required Debian DNS worker is missing: %s\n' "$dns_worker" >&2
+    exit 65
+fi
+
 package_root=$staging_parent/root
 install -d \
     "$package_root/DEBIAN" \
@@ -180,6 +193,7 @@ install -m 0755 "$release_directory/volparossa-agent" "$package_root/usr/bin/vol
 install -m 0755 "$release_directory/volparossa-helper" \
     "$package_root/usr/libexec/volparossa/volparossa-helper"
 install -m 0755 "$native_binary" "$package_root/usr/libexec/volparossa/volparossa-mpquic"
+install -m 0755 "$dns_worker" "$package_root/usr/libexec/volparossa-dns-worker"
 install -m 0755 "$native_launcher" "$package_root/usr/libexec/volparossa/volparossa-mpquic-launch"
 install -m 0640 config/examples/default.yaml "$package_root/etc/volparossa/config.yaml"
 
@@ -198,6 +212,7 @@ for document_name in README.md LICENSE THIRD_PARTY_LICENSES.md SECURITY.md; do
 done
 install -m 0644 docs/development/OPERATIONS.md "$package_root/usr/share/doc/volparossa/OPERATIONS.md"
 install -m 0644 docs/privacy/PRIVACY.md "$package_root/usr/share/doc/volparossa/PRIVACY.md"
+install -m 0644 docs/network/UNBOUND_FALLBACK.md "$package_root/usr/share/doc/volparossa/UNBOUND_FALLBACK.md"
 install -m 0644 "$script_directory/debian/copyright" \
     "$package_root/usr/share/doc/volparossa/copyright"
 if [ "$mode" = stage-built ]; then
@@ -206,8 +221,9 @@ if [ "$mode" = stage-built ]; then
         --arg agent "$(sha256sum "$release_directory/volparossa-agent" | awk '{print $1}')" \
         --arg helper "$(sha256sum "$release_directory/volparossa-helper" | awk '{print $1}')" \
         --arg native "$(sha256sum "$native_binary" | awk '{print $1}')" \
+        --arg worker "$(sha256sum "$dns_worker" | awk '{print $1}')" \
         '{schema:1,build_profile:"development-staged",source_revision:$revision,
-          release_build_proven:false,binaries:{cli:$cli,agent:$agent,helper:$helper,native:$native}}' \
+          release_build_proven:false,binaries:{cli:$cli,agent:$agent,helper:$helper,native:$native,dns_worker:$worker}}' \
         >"$package_root/usr/share/doc/volparossa/development-build.json"
 fi
 

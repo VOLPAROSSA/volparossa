@@ -16,26 +16,22 @@ agent and helper with the model compute feature disabled. Mailbox, custody, and
 private storage use the existing control protocol. The full `--build` profile
 continues to include compute.
 
-Private Unbound is the packaged Exit default. The core package requires the exact-version
-`volparossa-private-dns-worker` companion; the worker requires `libunbound8 >= 1.26.1`
-and `dns-root-data`, not the core or a standalone Unbound daemon. In a provisioned Debian 13 amd64
-environment with `libunbound-dev >= 1.26.1`, pkg-config and `dns-root-data`, run
-`sh packaging/build-private-dns-worker-deb.sh --preview` or explicit `--build`.
-It installs no packages/services itself and creates a companion archive containing
-only the fixed inherited-pipe worker and notices. Explicit private DNS configuration
-fails startup for an enabled Exit if the companion or root-anchor files are absent/unsafe.
+Private Unbound is the packaged Exit default. Core includes the fixed inherited-pipe
+DNS worker and depends on `libunbound8 >= 1.26.1` and `dns-root-data`. Build the worker
+with the Debian 13 toolchain and `libunbound-dev >= 1.26.1`. An enabled Exit with
+private DNS configured fails startup if the worker or root-anchor files are absent or unsafe.
 Roles-off installation remains inert; no DNS service or participation is automatically
 started. `dns_cache.enabled: false` disables cooperative caching, not private resolution.
 The optional OS resolver requires explicit `fallback.mode: system`; see
 [private Unbound readiness](../docs/network/UNBOUND_FALLBACK.md).
 
-## Install the tested package pair
+## Install the tested Core package
 
-For Mail on Debian 13 amd64, the public [Mail installer](https://github.com/VOLPAROSSA/volparossa-mail/releases/tag/v0.1.8-5)
-installs or reuses the shared Core. The [Core release for Mail](https://github.com/VOLPAROSSA/volparossa/releases/tag/v0.1.0-2)
-provides the same package pair and checksums for a separate installation.
+For Mail on Debian 13 amd64, the public [Mail installer](https://github.com/VOLPAROSSA/volparossa-mail/releases)
+installs or reuses the shared Core. The [Core releases](https://github.com/VOLPAROSSA/volparossa/releases)
+provide the package and checksum for a separate installation. The single-package format starts at 0.1.0-3.
 
-Download and extract the package artifact for a successful full alpha run into an empty directory on a Debian 13 amd64 test machine. The artifact name contains the tested source commit and run attempt. Compare both SHA-256 values with the independently recorded values for that run, then inspect the two packages from the extracted directory. [Candidate downloads and recorded checksums](../docs/IMPLEMENTATION_STATUS.md#network-baseline-and-remaining-proof)
+Download and extract the package artifact for a successful full alpha run into an empty directory on a Debian 13 amd64 test machine. The artifact name contains the tested source commit and run attempt. Compare its SHA-256 value with the independently recorded value for the run, then inspect the package. [Candidate downloads and recorded checksums](../docs/IMPLEMENTATION_STATUS.md#network-baseline-and-remaining-proof)
 
 ```sh
 sha256sum --check --strict ./*.deb.sha256
@@ -45,10 +41,10 @@ for package in ./*.deb; do
 done
 ```
 
-Install both local packages together. APT resolves their Debian dependencies, including `libunbound8` and `dns-root-data`. The package installation leaves the network roles disabled. [First initialization](../docs/development/OPERATIONS.md#first-initialization)
+APT resolves the Debian dependencies and retires the old split worker when upgrading from the package pair. The standalone package installation leaves network roles disabled. [First initialization](../docs/development/OPERATIONS.md#first-initialization)
 
 ```sh
-sudo apt install ./volparossa_*_amd64.deb ./volparossa-private-dns-worker_*_amd64.deb
+sudo apt install ./volparossa_*_amd64.deb
 ```
 
 ## Shared application installation
@@ -81,8 +77,8 @@ their trusted distribution inputs need their own acceptance.
 
 Build `volparossa-app-install` as a separate bootstrap executable for Debian 13
 amd64. An app distribution supplies `app.deb`, `core.deb` and
-`private-dns-worker.deb`, plus `manifest.json` with integer `version` 1,
-`app_package`, and the three hex SHA-256 fields `app_sha256`, `core_sha256`
+`manifest.json` with integer `version` 2, `app_package`, `app_sha256` and
+`core_sha256`. Legacy version 1 bundles also supply `private-dns-worker.deb`
 and `dns_sha256`. The app's independently authenticated release metadata must
 authorize the manifest SHA-256. A digest alongside an unsigned download is
 insufficient. The bootstrap stages verified package bytes before APT reads them.
@@ -95,7 +91,7 @@ sudo volparossa-app-install ./bundle --manifest-sha256 "$AUTHORIZED_MANIFEST_SHA
 The default previews the APT transaction. Installation requests normal Debian
 administrator authorization. With compatible Core already installed, the
 bootstrap uses the existing package and leaves the bundled Core archives
-unread. With Core absent, it supplies the verified Core pair and the app to one
+unread. With Core absent, it supplies the verified Core and the app to one
 APT transaction. A pre-install hook refuses a changed package state or an
 unexpected archive before dpkg can configure the app. APT can obtain ordinary
 Debian dependencies from the system's authenticated sources. Application
@@ -110,7 +106,7 @@ or operator access before the socket is available.
 
 Package the already reviewed inputs into one deterministic app distribution
 with `sh packaging/build-app-bundle.sh --build INPUT_DIRECTORY APP.tar.gz`.
-The generated archive contains the executable, package pair, app package and
+The generated archive contains the executable, Core, app package and
 manifest. Authenticate the complete archive through the approved release
 channel before handing it to users. After extracting it, `installer/install`
 previews the transaction and `installer/install --install` requests elevation
@@ -131,13 +127,13 @@ An older application package is refused.
 
 ## Building the packages
 
-Both builders use the workspace version and the same Debian revision from
-`packaging/debian/revision`. The two packages must have identical Debian
-versions. Advance the Debian revision before distributing changed binaries
+`build-deb.sh` uses the workspace version and Debian revision from
+`packaging/debian/revision`. Advance the Debian revision before distributing changed binaries
 under the same workspace version.
 
 The disposable DNS guest also supports `build-deb.sh --stage-built BIN_DIR NATIVE_FILE`,
-with an explicit `VOLPAROSSA_PACKAGE_SOURCE_REVISION`. This development-only staging mode
+with explicit `VOLPAROSSA_PACKAGE_SOURCE_REVISION` and `VOLPAROSSA_PACKAGE_DNS_WORKER`.
+This development-only staging mode
 uses the same package layout, dependencies, units and maintainer scripts without recompiling
 the already source-built guest debug binaries or the pinned native runtime. Its embedded
 `development-build.json` records source revision and binary digests; it explicitly makes no
@@ -160,7 +156,8 @@ The package refuses to build unless these release binaries exist after the Cargo
 - `/usr/bin/volparossa`;
 - `/usr/bin/volparossa-agent`;
 - `/usr/libexec/volparossa/volparossa-helper`;
-- `/usr/libexec/volparossa/volparossa-mpquic`.
+- `/usr/libexec/volparossa/volparossa-mpquic`;
+- `/usr/libexec/volparossa-dns-worker`.
 
 The services are installed but not enabled. `volparossa`, `volparossa-users`, and
 `volparossa-worker` system groups are created. The service account is a member of the first two;

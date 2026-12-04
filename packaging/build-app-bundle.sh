@@ -7,7 +7,8 @@ umask 077
 usage() {
     printf '%s\n' \
         'usage: sh packaging/build-app-bundle.sh --preview|--build INPUT_DIRECTORY OUTPUT.tar.gz' \
-        'Inputs: verified app.deb, core.deb, private-dns-worker.deb and volparossa-app-install.' \
+        'Inputs: verified app.deb, core.deb and volparossa-app-install.' \
+        'Only the legacy split Core also requires private-dns-worker.deb.' \
         'Build writes one deterministic installer archive. Authenticate it separately before distribution.'
 }
 
@@ -24,7 +25,7 @@ bounded_file() {
 }
 
 validate_inputs() {
-    for package in app.deb core.deb private-dns-worker.deb; do
+    for package in app.deb core.deb; do
         bounded_file "$1/$package" 536870912 || { printf 'Invalid input: %s\n' "$package" >&2; exit 65; }
     done
     bounded_file "$1/volparossa-app-install" 134217728
@@ -41,16 +42,23 @@ validate_inputs() {
     has_relation "$app_dependencies" volparossa
     has_relation "$app_dependencies" 'volparossa-core-apps (= 1)'
     [ "$(dpkg-deb -f "$1/core.deb" Package)" = volparossa ]
-    [ "$(dpkg-deb -f "$1/private-dns-worker.deb" Package)" = volparossa-private-dns-worker ]
     core_version=$(dpkg-deb -f "$1/core.deb" Version)
-    [ "$(dpkg-deb -f "$1/private-dns-worker.deb" Version)" = "$core_version" ]
     [ "$(dpkg-deb -f "$1/core.deb" Architecture)" = amd64 ]
-    [ "$(dpkg-deb -f "$1/private-dns-worker.deb" Architecture)" = amd64 ]
     dpkg --validate-version "$core_version"
     core_provides=$(dpkg-deb -f "$1/core.deb" Provides)
     has_relation "$core_provides" 'volparossa-core-apps (= 1)'
-    core_dependencies=$(dpkg-deb -f "$1/core.deb" Depends)
-    has_relation "$core_dependencies" "volparossa-private-dns-worker (= $core_version)"
+    if has_relation "$core_provides" 'volparossa-core-dns (= 1)'; then
+        bundle_version=2
+        [ ! -e "$1/private-dns-worker.deb" ] && [ ! -L "$1/private-dns-worker.deb" ]
+    else
+        bundle_version=1
+        bounded_file "$1/private-dns-worker.deb" 536870912
+        [ "$(dpkg-deb -f "$1/private-dns-worker.deb" Package)" = volparossa-private-dns-worker ]
+        [ "$(dpkg-deb -f "$1/private-dns-worker.deb" Version)" = "$core_version" ]
+        [ "$(dpkg-deb -f "$1/private-dns-worker.deb" Architecture)" = amd64 ]
+        core_dependencies=$(dpkg-deb -f "$1/core.deb" Depends)
+        has_relation "$core_dependencies" "volparossa-private-dns-worker (= $core_version)"
+    fi
 }
 
 has_relation() {
@@ -69,9 +77,12 @@ trap 'rm -rf -- "$work"' EXIT
 trap 'exit 130' HUP INT TERM
 stage=$work/installer
 mkdir "$stage"
-for package in app.deb core.deb private-dns-worker.deb; do
+for package in app.deb core.deb; do
     install -m 0644 "$input/$package" "$stage/$package"
 done
+if [ "$bundle_version" -eq 1 ]; then
+    install -m 0644 "$input/private-dns-worker.deb" "$stage/"
+fi
 install -m 0755 "$input/volparossa-app-install" "$stage/"
 validate_inputs "$stage"
 digest() {
@@ -83,13 +94,18 @@ digest() {
 }
 app_sha=$(digest "$stage/app.deb")
 core_sha=$(digest "$stage/core.deb")
-dns_sha=$(digest "$stage/private-dns-worker.deb")
-printf '{"version":1,"app_package":"%s","app_sha256":"%s","core_sha256":"%s","dns_sha256":"%s"}\n' \
-    "$app_name" "$app_sha" "$core_sha" "$dns_sha" \
-    >"$stage/manifest.json"
+{
+    printf '{"version":%s,"app_package":"%s","app_sha256":"%s","core_sha256":"%s"' \
+        "$bundle_version" "$app_name" "$app_sha" "$core_sha"
+    if [ "$bundle_version" -eq 1 ]; then
+        printf ',"dns_sha256":"%s"' "$(digest "$stage/private-dns-worker.deb")"
+    fi
+    printf '}\n'
+} >"$stage/manifest.json"
 manifest_sha=$(digest "$stage/manifest.json")
 chmod 0644 "$stage/manifest.json"
-sed "s/@MANIFEST_SHA256@/$manifest_sha/" "$scripts/app-bundle-launcher.sh.in" >"$stage/install"
+sed -e "s/@MANIFEST_SHA256@/$manifest_sha/" -e "s/@APP_PACKAGE@/$app_name/" \
+    "$scripts/app-bundle-launcher.sh.in" >"$stage/install"
 chmod 0755 "$stage/install"
 chmod 0755 "$stage"
 tar --format=ustar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" \

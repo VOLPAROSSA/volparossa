@@ -4,15 +4,17 @@ use std::path::Path;
 use anyhow::{Result, bail};
 use serde::Serialize;
 
-use super::debian::{self, CORE, DNS, PackageState};
+use super::debian::{self, CORE, DNS, Package, PackageState};
 
 pub(super) const CONTRACT: &str = "volparossa-core-apps (= 1)";
+pub(super) const EMBEDDED_DNS: &str = "volparossa-core-dns (= 1)";
 const CLI: &str = "/usr/bin/volparossa";
+const WORKER: &str = "/usr/libexec/volparossa-dns-worker";
 const SOCKET: &str = "/run/volparossa/control/agent.sock";
 const ACCESS_GROUP: &str = "volparossa-users";
 
 pub(super) fn unmanaged_path() -> Option<&'static str> {
-    [CLI, "/usr/local/bin/volparossa", SOCKET]
+    [CLI, "/usr/local/bin/volparossa", SOCKET, WORKER]
         .into_iter()
         .find(|path| {
             !matches!(Path::new(path).symlink_metadata(), Err(error) if error.kind() == io::ErrorKind::NotFound)
@@ -56,8 +58,12 @@ pub(super) fn check_packages<'version>(
             reason: "core_contract_unsupported",
         };
     }
-    if !matches!(dns, PackageState::Installed(dns) if dns.architecture == "amd64" && dns.version == core.version)
-    {
+    let matching_worker = if embedded_dns(core) {
+        debian::owns_executable(CORE, WORKER).unwrap_or_default()
+    } else {
+        matches!(dns, PackageState::Installed(dns) if dns.architecture == "amd64" && dns.version == core.version)
+    };
+    if !matching_worker {
         return Compatibility::Incompatible {
             reason: "matching_dns_worker_unavailable",
         };
@@ -68,6 +74,10 @@ pub(super) fn check_packages<'version>(
         socket: SOCKET,
         operator_group: ACCESS_GROUP,
     }
+}
+
+pub(super) fn embedded_dns(core: &Package) -> bool {
+    debian::relation(&core.provides, EMBEDDED_DNS)
 }
 
 #[derive(Serialize)]

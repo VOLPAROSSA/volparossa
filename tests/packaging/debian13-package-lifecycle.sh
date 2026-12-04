@@ -119,7 +119,9 @@ test "$(systemd-detect-virt)" = kvm
 [ -z "$(find "$output_directory" -mindepth 1 -maxdepth 1 -print -quit)" ] || exit 64
 [ "$(dpkg-deb -f "$package_path" Package)" = volparossa ] || exit 64
 [ "$(dpkg-deb -f "$package_path" Architecture)" = amd64 ] || exit 64
-[ "$(dpkg-deb -f "$package_path" Provides)" = 'volparossa-core-apps (= 1)' ] || exit 64
+provides=$(dpkg-deb -f "$package_path" Provides)
+printf '%s\n' "$provides" | tr ',' '\n' | sed 's/^ *//' | grep -Fxq 'volparossa-core-apps (= 1)' || exit 64
+printf '%s\n' "$provides" | tr ',' '\n' | sed 's/^ *//' | grep -Fxq 'volparossa-core-dns (= 1)' || exit 64
 package_version=$(dpkg-deb -f "$package_path" Version)
 case $package_version in ''|*[!0-9A-Za-z.+:~_-]*) exit 64 ;; esac
 if dpkg-query -W -f='${Status}\n' volparossa 2>/dev/null | grep -Fx \
@@ -222,6 +224,8 @@ dpkg-deb --root-owner-group --build "$old_root" "$old_package" >/dev/null
 env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
     "$old_package" >/dev/null
 test "$(dpkg-query -W -f='${Version}' volparossa)" = "$old_version"
+test "$(dpkg-query -S /usr/libexec/volparossa-dns-worker)" = 'volparossa: /usr/libexec/volparossa-dns-worker'
+test -x /usr/libexec/volparossa-dns-worker
 if apt-get --simulate --no-remove install "$app_a" >/dev/null 2>&1; then
     printf '%s\n' 'APT unexpectedly accepted the app with Core lacking the advertised contract.' >&2
     exit 1
@@ -419,6 +423,7 @@ for unit in $services; do
     test "$(systemctl is-enabled "$unit" 2>/dev/null || true)" = not-found
 done
 for path in /usr/bin/volparossa /usr/bin/volparossa-agent \
+    /usr/libexec/volparossa-dns-worker \
     /usr/libexec/volparossa/volparossa-helper \
     /usr/libexec/volparossa/volparossa-mpquic \
     /usr/lib/systemd/system/volparossa-helper.service \
