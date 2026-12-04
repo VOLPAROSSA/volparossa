@@ -12,7 +12,8 @@ async fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     match arguments.as_slice() {
         [option, directory] if option == "--discovery-only" => {
-            return match serve_participant(Path::new(directory), shutdown_signal()).await {
+            return match Box::pin(serve_participant(Path::new(directory), shutdown_signal())).await
+            {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
                     tracing::error!(

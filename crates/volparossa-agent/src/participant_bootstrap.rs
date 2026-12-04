@@ -37,8 +37,8 @@ where
     }
     ensure_private_state_directory(identity_directory)?;
     let passphrase = read_identity_credential(&identity_directory.join("passphrase"))?;
-    let identity =
-        IdentityStore::new(&identity_directory.join("identity.key")).load(&passphrase)?;
+    let identity = IdentityStore::new(identity_directory.join("identity.key")).load(&passphrase)?;
+    drop(passphrase);
     let mut config = Config::default();
     config.network.listen_addresses = vec![
         format!("/ip4/0.0.0.0/tcp/{PARTICIPANT_PORT}"),
