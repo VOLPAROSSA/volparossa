@@ -172,6 +172,22 @@ fn select_core(
     })
 }
 
+fn verify_installation(bundle: &Bundle, app: &debian::Package, core: &CoreSelection) -> Result<()> {
+    let installed = debian::installed(CORE)?;
+    let worker = debian::installed(DNS)?;
+    ensure!(
+        check_packages(&installed, &worker).version()? == Some(core.version()),
+        "APT did not retain the selected compatible Core"
+    );
+    if debian::relation(&app.depends, PARTICIPANT) {
+        ensure!(
+            matches!(installed, PackageState::Installed(p) if debian::relation(&p.provides, PARTICIPANT)),
+            "APT did not configure Core participant discovery"
+        );
+    }
+    debian::installed(bundle.app_name())?.require_version(bundle.app_name(), &app.version)
+}
+
 fn main() -> Result<()> {
     let invocation: Vec<_> = std::env::args_os().skip(1).collect();
     if let [option, path] = invocation.as_slice()
@@ -261,20 +277,7 @@ fn main() -> Result<()> {
     };
     debian::apt(&archives, guard, mode)?;
     if args.install {
-        let installed = debian::installed(CORE)?;
-        let worker = debian::installed(DNS)?;
-        ensure!(
-            check_packages(&installed, &worker).version()? == Some(core.version()),
-            "APT did not retain the selected compatible Core"
-        );
-        if requires_participant {
-            ensure!(
-                matches!(installed, PackageState::Installed(p) if debian::relation(&p.provides, PARTICIPANT)),
-                "APT did not configure Core participant discovery"
-            );
-        }
-        debian::installed(bundle.app_name())?
-            .require_version(bundle.app_name(), &app_package.version)?;
+        verify_installation(&bundle, &app_package, &core)?;
     }
     Ok(())
 }
