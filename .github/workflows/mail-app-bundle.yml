@@ -49,9 +49,12 @@ jobs:
             cloud="$RUNNER_TEMP/verified-cloud-bundle-inputs"
             python3 -B tests/packaging/original-actions-artifacts.py \
               tests/packaging/cloud-app-package-pins.json "$cloud"
-            for name in core.deb private-dns-worker.deb volparossa-app-install; do
+            for name in core.deb volparossa-app-install; do
               cp --reflink=auto "$mail/$name" "$cloud/$name"
             done
+            if [[ -f "$mail/private-dns-worker.deb" ]]; then
+              cp --reflink=auto "$mail/private-dns-worker.deb" "$cloud/"
+            fi
             assemble "$cloud" volparossa-cloud-debian13-amd64.tar.gz
             printf 'cloud_built=true\n' >> "$GITHUB_OUTPUT"
           fi
