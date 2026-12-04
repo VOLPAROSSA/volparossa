@@ -86,12 +86,9 @@ to an agent-owned public DNS socket because this backend has none. Missing
 binary/library/anchors, DNSSEC bogus, timeout and unavailable answers never fall
 through to the OS resolver. An unconfirmed child cleanup quarantines the backend.
 
-The core package now requires its exact-version `volparossa-private-dns-worker` companion.
-That companion includes this executable and requires `libunbound8` >= 1.26.1 plus
-`dns-root-data`, without a dependency back to the core or the standalone Unbound daemon.
-Build the companion only in a provisioned Debian 13 environment using
-`sh packaging/build-private-dns-worker-deb.sh --build`; preview is non-writing.
-Building requires `libunbound-dev`, pkg-config, a C compiler and CMake.
+Core 0.1.0-3 and later include this executable directly and require
+`libunbound8` >= 1.26.1 and `dns-root-data`. Build it in a provisioned Debian 13
+environment with `libunbound-dev`, pkg-config, a C compiler and CMake.
 An effective Exit using private Unbound rejects absent/unsafe worker or root-anchor files
 at agent startup as `DNS_PRIVATE_WORKER_UNAVAILABLE`; no configuration parsing
 performs filesystem access and no missing companion silently enables OS fallback.

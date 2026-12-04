@@ -3027,7 +3027,7 @@ if [ "$scenario" = dns-cache ] || [ "$scenario" = reciprocity-private-dns ] || [
     guest_phase private-unbound-preflight
     set --
     [ "$scenario" != reciprocity-private-dns ] || set -- --provision-only
-    [ "$scenario" != alpha ] || set -- --provision-only
+    [ "$scenario" != alpha ] || set -- --dependencies-only
     set +e
     sh tests/integration/private-unbound-vm-guest.sh --execute "$expected_commit" "$@" \
         >/home/vpci/private-unbound-build.log 2>&1
@@ -3167,16 +3167,6 @@ if [ "$scenario" = dns-cache ] || [ "$scenario" = reciprocity-private-dns ]; the
             sudo -n cp -- "/home/vpci/$retained" "/home/vpci/alpha-output/$retained"
         fi
     done
-fi
-if [ "$scenario" = alpha ] && [ "$private_dns_status" -eq 0 ] && [ "$package_status" -eq 0 ] && [ "$topology_status" -eq 0 ]; then
-    core_version=$(dpkg-deb -f /home/vpci/volparossa.deb Version)
-    expected_package_version=$(sh packaging/debian/version.sh /home/vpci/source)
-    [ "$core_version" = "$expected_package_version" ] || exit 65
-    worker=volparossa-private-dns-worker_${core_version}_amd64.deb
-    [ -f "dist/$worker" ] && [ ! -L "dist/$worker" ] && [ "$(stat -c %s "dist/$worker")" -le 16777216 ] || exit 65
-    (cd dist && sha256sum --check --strict /home/vpci/private-unbound-worker.sha256)
-    install -m 0600 "dist/$worker" "/home/vpci/alpha-output/package/$worker"
-    install -m 0600 /home/vpci/private-unbound-worker.sha256 "/home/vpci/alpha-output/package/$worker.sha256"
 fi
 printf '%s\n' "$topology_status" >/home/vpci/alpha-output/guest-exit-status
 sudo -n chown -R vpci:vpci /home/vpci/alpha-output

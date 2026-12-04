@@ -31,6 +31,11 @@ build() {
     printf '%s\n' "Package: $name" "Version: $version" 'Architecture: amd64' \
         'Maintainer: VOLPAROSSA contributors' 'Description: disposable package fixture' \
         "$@" >"$root/DEBIAN/control"
+    if [ "$name:$version" = volparossa:0.1.0-3 ]; then
+        mkdir -p "$root/usr/libexec"
+        printf '#!/bin/sh\nexit 0\n' >"$root/usr/libexec/volparossa-dns-worker"
+        chmod 0755 "$root/usr/libexec/volparossa-dns-worker"
+    fi
     dpkg-deb --root-owner-group --build "$root" "$work/$name.deb" >/dev/null
 }
 
@@ -183,3 +188,28 @@ dpkg --purge volparossa-fixture-mail volparossa-fixture-cloud >/dev/null
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = 'install ok installed 0.1.0-1'
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-private-dns-worker)" = 'install ok installed 0.1.0-1'
 printf '%s\n' 'PASS: preview, integrity and compatibility refusals, clean install, commit-time guard, app-only upgrade and second-app Core reuse.'
+
+stage='integrated-dns-clean-install'
+dpkg --purge volparossa volparossa-private-dns-worker >/dev/null
+build volparossa 0.1.0-3 'Provides: volparossa-core-apps (= 1), volparossa-core-dns (= 1)'
+build volparossa-fixture-mail 2 'Depends: volparossa, volparossa-core-apps (= 1)'
+mkdir "$work/inputs-integrated" "$work/integrated"
+cp /proof/volparossa-app-install "$work/inputs-integrated/"
+mv "$work/volparossa.deb" "$work/inputs-integrated/core.deb"
+mv "$work/volparossa-fixture-mail.deb" "$work/inputs-integrated/app.deb"
+sh /proof/build-app-bundle.sh --build "$work/inputs-integrated" "$work/integrated.tar.gz"
+tar -xzf "$work/integrated.tar.gz" -C "$work/integrated"
+integrated=$work/integrated/installer
+test ! -e "$integrated/private-dns-worker.deb"
+confirm_install "$integrated"
+test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = 'install ok installed 0.1.0-3'
+require_absent volparossa-private-dns-worker
+worker=/usr/libexec/volparossa-dns-worker
+test "$(dpkg-query -S "$worker")" = "volparossa: $worker"
+"$integrated/volparossa-app-install" --check-core | grep -q '"state":"compatible"'
+mv "$worker" "$work/embedded-worker"
+"$integrated/volparossa-app-install" --check-core | grep -q '"reason":"matching_dns_worker_unavailable"'
+mv "$work/embedded-worker" "$worker"
+dpkg --purge volparossa-fixture-mail volparossa >/dev/null
+test ! -e "$worker"
+printf '%s\n' 'PASS: integrated Core installs without a companion, proves worker ownership and refuses an incomplete installation.'

@@ -610,9 +610,26 @@ jobs:
           protoc --version
           cargo fetch --locked
           source_date_epoch=$(git log -1 --format=%ct)
+          dns_root="$RUNNER_TEMP/volparossa-package-dns"
+          install -d "$dns_root"
+          docker run --rm --platform linux/amd64 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/source,readonly" \
+            --mount "type=bind,source=$dns_root,target=/output" \
+            --env "SOURCE_DATE_EPOCH=$source_date_epoch" \
+            debian:13-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d \
+            sh -euc '
+              apt-get update
+              apt-get install -y --no-install-recommends cmake gcc libc6-dev make pkg-config libunbound-dev dns-root-data
+              install -d -o nobody -g nogroup /output/first /output/second
+              for build in first second; do
+                  runuser -u nobody -- sh /source/packaging/build-private-dns-worker-deb.sh --binary "/output/$build"
+              done
+              cmp /output/first/volparossa-dns-worker /output/second/volparossa-dns-worker
+            '
           build_mode=--build
           if [[ $MAIL_RELEASE == true ]]; then build_mode=--build-mail; fi
           SOURCE_DATE_EPOCH="$source_date_epoch" \
+            VOLPAROSSA_PACKAGE_DNS_WORKER="$dns_root/first/volparossa-dns-worker" \
             ./packaging/build-deb.sh "$build_mode"
           mapfile -t packages < <(find "$(pwd -P)/dist" -maxdepth 1 -type f \
             -name 'volparossa_*_amd64.deb' -print)
@@ -629,6 +646,7 @@ jobs:
 
           CARGO_TARGET_DIR="$RUNNER_TEMP/volparossa-package-target-rebuild" \
             SOURCE_DATE_EPOCH="$source_date_epoch" \
+            VOLPAROSSA_PACKAGE_DNS_WORKER="$dns_root/second/volparossa-dns-worker" \
             ./packaging/build-deb.sh "$build_mode"
           mapfile -t packages < <(find "$(pwd -P)/dist" -maxdepth 1 -type f \
             -name 'volparossa_*_amd64.deb' -print)
@@ -661,6 +679,42 @@ jobs:
             grep -F 'unrecognized subcommand' "$probe/refusal.log"
           done
           "$cli" content --help | grep -F 'mailbox'
+
+      - name: Upgrade the published split Core package
+        if: inputs.mail_release && inputs.scenario == 'alpha'
+        run: |
+          set -euo pipefail
+          packages="$RUNNER_TEMP/volparossa-core-migration"
+          install -d "$packages"
+          install -m 0644 "$VOLPAROSSA_ALPHA_PACKAGE" "$packages/new-core.deb"
+          base=https://github.com/VOLPAROSSA/volparossa/releases/download/v0.1.0-2
+          fetch() {
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --max-time 120 --output "$packages/$2" "$base/$1"
+            printf '%s  %s\n' "$3" "$packages/$2" | sha256sum --check --strict
+          }
+          fetch volparossa_0.1.0-2_amd64.deb old-core.deb a515b3e85079a02d23f7465c5fd46fce177bf07c2215a62ec54a70e46a55735c
+          fetch volparossa-private-dns-worker_0.1.0-2_amd64.deb old-worker.deb 4e62884ec6320cadf08c5c4b3766e99d7d44804390df5d4d4499c761fd3ee1b1
+          docker run --rm --platform linux/amd64 \
+            --mount "type=bind,source=$packages,target=/packages,readonly" \
+            debian:13-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d425f869c765ecbe47177a030da575d \
+            sh -euc '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends /packages/old-core.deb /packages/old-worker.deb
+              worker=/usr/libexec/volparossa-dns-worker
+              test "$(dpkg-query -S "$worker")" = "volparossa-private-dns-worker: $worker"
+              printf "Core lifecycle upgrade marker\n" > /var/lib/volparossa/migration-check
+              printf "\n# Preserve this existing operator setting during upgrade.\n" >> /etc/volparossa/config.yaml
+              cp /etc/volparossa/config.yaml /tmp/config.before
+              apt-get install -y --no-install-recommends /packages/new-core.deb
+              test "$(dpkg-query -W -f="\${Version}" volparossa)" = "$(dpkg-deb -f /packages/new-core.deb Version)"
+              test "$(dpkg-query -S "$worker")" = "volparossa: $worker"
+              test "$(dpkg-query -W -f="\${db:Status-Status}" volparossa-private-dns-worker 2>/dev/null || true)" != installed
+              dpkg-deb --fsys-tarfile /packages/new-core.deb | tar -xOf - ".$worker" | cmp - "$worker"
+              test "$(cat /var/lib/volparossa/migration-check)" = "Core lifecycle upgrade marker"
+              cmp /tmp/config.before /etc/volparossa/config.yaml
+            '
 
       - name: Require KVM and create output directory
         run: |
@@ -3036,17 +3090,8 @@ jobs:
 
           version=$(dpkg-deb -f "$package" Version)
           test "$version" = "$(sh "$GITHUB_WORKSPACE/packaging/debian/version.sh" "$GITHUB_WORKSPACE")"
-          worker="volparossa-private-dns-worker_${version}_amd64.deb"
-          source_dir="$VOLPAROSSA_ALPHA_OUTPUT/package"
-          test -f "$source_dir/$worker" && test ! -L "$source_dir/$worker"
-          test -f "$source_dir/$worker.sha256" && test ! -L "$source_dir/$worker.sha256"
-          test "$(dpkg-deb -f "$source_dir/$worker" Package)" = volparossa-private-dns-worker
-          test "$(dpkg-deb -f "$source_dir/$worker" Architecture)" = amd64
-          test "$(dpkg-deb -f "$source_dir/$worker" Version)" = "$version"
-          (cd "$source_dir" && sha256sum -- "$worker") | cmp - "$source_dir/$worker.sha256"
-          install -m 0600 "$source_dir/$worker" "$source_dir/$worker.sha256" .
-          sha256sum --check --strict "$worker.sha256"
-          printf 'VOLPAROSSA_ALPHA_WORKER_PACKAGE=%s/%s\n' "$PWD" "$worker" >> "$GITHUB_ENV"
+          dpkg-deb --fsys-tarfile "$package" | tar -xOf - ./usr/libexec/volparossa-dns-worker \
+            | cmp - "$RUNNER_TEMP/volparossa-package-dns/first/volparossa-dns-worker"
 
       - name: Upload the tested Debian Core package
         if: inputs.scenario == 'alpha'
@@ -3056,8 +3101,6 @@ jobs:
           path: |
             ${{ env.VOLPAROSSA_ALPHA_PACKAGE }}
             ${{ env.VOLPAROSSA_ALPHA_PACKAGE }}.sha256
-            ${{ env.VOLPAROSSA_ALPHA_WORKER_PACKAGE }}
-            ${{ env.VOLPAROSSA_ALPHA_WORKER_PACKAGE }}.sha256
           compression-level: 0
           if-no-files-found: error
           retention-days: 7

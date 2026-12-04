@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{BufRead as _, BufReader};
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -153,6 +153,24 @@ pub(super) fn archive(path: &Path, name: &str) -> Result<Package> {
         .with_context(|| format!("cannot inspect application archive {name}"))?;
     let row = checked_output(output, "dpkg-deb")?;
     parse_package(one_row(&row)?, name)
+}
+
+pub(super) fn owns_executable(package: &str, path: &str) -> Result<bool> {
+    let file = fs::symlink_metadata(path)?;
+    if !file.is_file()
+        || file.uid() != 0
+        || file.nlink() != 1
+        || file.mode() & 0o022 != 0
+        || file.mode() & 0o100 == 0
+    {
+        return Ok(false);
+    }
+    let output = system_command("/usr/bin/dpkg-query")
+        .args(["--search", "--", path])
+        .output()?;
+    Ok(output.status.success()
+        && output.stderr.is_empty()
+        && output.stdout == format!("{package}: {path}\n").as_bytes())
 }
 
 pub(super) fn relation(field: &str, expected: &str) -> bool {

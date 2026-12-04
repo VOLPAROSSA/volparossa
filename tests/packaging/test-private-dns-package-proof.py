@@ -21,12 +21,12 @@ REVISION = "a" * 40
 
 
 def synthetic_report():
-    result = dict(schema=1, report_kind="private-unbound-package", source_revision=REVISION,
+    result = dict(schema=2, report_kind="private-unbound-package", source_revision=REVISION,
                   build_profile="development-staged", release_build_proven=False,
                   success=True, failure=None, source_binary_binding=True,
-                  default_private_roles_off=True, mandatory_companion_no_cycle=True,
+                  default_private_roles_off=True, worker_owned_by_core_package=True,
                   installed_units_unchanged=True, fixture_config_restored=True)
-    for key in ("core_sha256", "companion_sha256", "worker_sha256", "agent_unit_sha256", "probe_sha256"):
+    for key in ("core_sha256", "worker_sha256", "agent_unit_sha256", "probe_sha256"):
         result[key] = "b" * 64
     result["startup"] = dict(roles_off_without_worker_started=True,
         effective_exit_without_worker_rejected=True, diagnostic_code="DNS_PRIVATE_WORKER_UNAVAILABLE",
@@ -76,7 +76,7 @@ class PackageProofContract(unittest.TestCase):
         for field, value in (("source_revision", "c" * 40), ("build_profile", "release"),
                              ("release_build_proven", True), ("worker_sha256", "not-a-hash"),
                              ("source_binary_binding", False), ("default_private_roles_off", False),
-                             ("mandatory_companion_no_cycle", False), ("fixture_config_restored", False),
+                             ("worker_owned_by_core_package", False), ("fixture_config_restored", False),
                              ("installed_units_unchanged", False), ("success", False)):
             changed = copy.deepcopy(report)
             changed[field] = value
@@ -293,17 +293,16 @@ class PackageProofContract(unittest.TestCase):
 
     def test_packaging_graph_and_source_built_guest_wiring(self):
         control = (ROOT / "packaging/debian/control.binary.in").read_text()
-        companion = (ROOT / "packaging/build-private-dns-worker-deb.sh").read_text()
-        self.assertIn("volparossa-private-dns-worker (= @VERSION@)", control)
-        self.assertIn("'Depends: libunbound8 (>= 1.26.1), dns-root-data'", companion)
-        self.assertNotIn("Depends: volparossa", companion)
+        self.assertIn("Depends: libunbound8 (>= 1.26.1), dns-root-data", control)
+        self.assertIn("volparossa-core-dns (= 1)", control)
+        self.assertIn("Replaces: volparossa-private-dns-worker (<= 0.1.0-3)", control)
         guest = (ROOT / "tests/integration/private-unbound-vm-guest.sh").read_text()
-        self.assertIn("packaging/build-private-dns-worker-deb.sh --build", guest)
+        self.assertIn('packaging/build-private-dns-worker-deb.sh --binary "$build_directory"', guest)
         self.assertIn("--stage-built /home/vpci/target/debug /home/vpci/volparossa-mpquic", guest)
         self.assertIn("--private-dns-probe /home/vpci/target/debug/examples/private-unbound-proof", guest)
         self.assertNotIn("sudo -n install -m 0755 native/volparossa-dns-worker", guest)
         host = (ROOT / "tests/integration/run-alpha-topology-vm.sh").read_text()
-        self.assertIn('[ "$scenario" != alpha ] || set -- --provision-only', host)
+        self.assertIn('[ "$scenario" != alpha ] || set -- --dependencies-only', host)
         self.assertIn('"private-unbound-package.json", "private-unbound-package-lifecycle.json"', host)
         self.assertIn("private-unbound-package.json private-unbound-package-lifecycle.json; do", host)
         workflow = (ROOT / ".github/workflows/alpha-topology.yml").read_text()

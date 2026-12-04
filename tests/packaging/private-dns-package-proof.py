@@ -407,16 +407,16 @@ def sandbox_probe(probe, diagnostics):
 
 
 def validate(report, revision):
-    require(report.get("schema") == 1 and report.get("source_revision") == revision,
+    require(report.get("schema") == 2 and report.get("source_revision") == revision,
             "PACKAGE_PROOF_REVISION")
     require(report.get("success") is True and report.get("failure") is None, "PACKAGE_PROOF_FAILED")
     require(report.get("report_kind") == "private-unbound-package"
             and report.get("build_profile") == "development-staged"
             and report.get("release_build_proven") is False, "PACKAGE_BUILD_SCOPE")
-    for key in ("core_sha256", "companion_sha256", "worker_sha256", "agent_unit_sha256", "probe_sha256"):
+    for key in ("core_sha256", "worker_sha256", "agent_unit_sha256", "probe_sha256"):
         require(re.fullmatch(r"[0-9a-f]{64}", report.get(key, "")) is not None, "PACKAGE_PROVENANCE")
     require(report.get("source_binary_binding") is True and report.get("default_private_roles_off") is True
-            and report.get("mandatory_companion_no_cycle") is True
+            and report.get("worker_owned_by_core_package") is True
             and report.get("installed_units_unchanged") is True
             and report.get("fixture_config_restored") is True, "PACKAGE_CONFIGURATION")
     startup = report.get("startup", {})
@@ -436,7 +436,7 @@ def execute(probe, package, output, revision):
             and run("systemd-detect-virt").stdout.strip() == b"kvm", "DISPOSABLE_GUEST_ONLY")
     require(probe == Path("/home/vpci/target/debug/examples/private-unbound-proof")
             and re.fullmatch(r"[0-9a-f]{40}", revision) is not None, "FIXED_SOURCE_PROBE")
-    report = dict(schema=1, report_kind="private-unbound-package", source_revision=revision,
+    report = dict(schema=2, report_kind="private-unbound-package", source_revision=revision,
                   build_profile="development-staged", release_build_proven=False,
                   success=False, failure=None)
     original, original_unit = CONFIG.read_bytes(), UNIT.read_bytes()
@@ -450,23 +450,21 @@ def execute(probe, package, output, revision):
             ("helper", "/usr/libexec/volparossa/volparossa-helper", "/home/vpci/target/debug/volparossa-helper"),
             ("native", "/usr/libexec/volparossa/volparossa-mpquic", "/home/vpci/volparossa-mpquic")):
             require(digest(installed) == digest(built) == metadata["binaries"][label], "BINARY_BINDING_CHANGED")
-        version = run("dpkg-deb", "-f", str(package), "Version").stdout.decode().strip()
-        companion = Path(f"/home/vpci/source/dist/volparossa-private-dns-worker_{version}_amd64.deb")
-        require(run("dpkg-query", "-W", "-f=${Version}", "volparossa-private-dns-worker").stdout.decode() == version,
-                "COMPANION_NOT_INSTALLED")
-        dependencies = run("dpkg-deb", "-f", str(package), "Depends").stdout.decode()
-        worker_deps = run("dpkg-deb", "-f", str(companion), "Depends").stdout.decode().strip()
-        require(f"volparossa-private-dns-worker (= {version})" in dependencies
-                and worker_deps == "libunbound8 (>= 1.26.1), dns-root-data", "DEPENDENCY_GRAPH")
-        require(digest(WORKER) == digest("/home/vpci/source/native/volparossa-dns-worker/build/volparossa-dns-worker"),
+        require(run("dpkg-query", "-S", str(WORKER)).stdout.decode().strip() == f"volparossa: {WORKER}",
+                "WORKER_PACKAGE_OWNERSHIP")
+        dependencies = run("dpkg-deb", "-f", str(package), "Depends").stdout.decode().split(",")
+        require({"libunbound8 (>= 1.26.1)", "dns-root-data"}.issubset(item.strip() for item in dependencies)
+                and "volparossa-private-dns-worker" not in ",".join(dependencies), "DEPENDENCY_GRAPH")
+        require(digest(WORKER) == metadata["binaries"]["dns_worker"]
+                == digest("/home/vpci/source/native/volparossa-dns-worker/build/volparossa-dns-worker"),
                 "WORKER_SOURCE_BUILD_BINDING")
         text = original.decode()
         require(re.search(r"roles:\n  client: false\n  relay: false\n  exit: false\n", text)
                 and "    mode: unbound_private\n" in text, "PACKAGED_DEFAULT_NOT_PRIVATE_INERT")
         wait_roles_off()
         report.update(source_binary_binding=True, default_private_roles_off=True,
-                      mandatory_companion_no_cycle=True, core_sha256=digest(package),
-                      companion_sha256=digest(companion), worker_sha256=digest(WORKER),
+                      worker_owned_by_core_package=True, core_sha256=digest(package),
+                      worker_sha256=digest(WORKER),
                       agent_unit_sha256=digest(UNIT), probe_sha256=digest(probe))
         report["startup"] = missing_assets_start()
         report["sandbox_diagnostics"] = {}

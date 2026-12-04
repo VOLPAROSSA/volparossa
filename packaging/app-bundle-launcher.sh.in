@@ -11,4 +11,11 @@ esac
 if [ "$(id -u)" -eq 0 ]; then
     exec "$@"
 fi
-exec /usr/bin/sudo -- "$@"
+app_package='@APP_PACKAGE@'
+if [ "$app_package" != volparossa-mail ]; then
+    exec /usr/bin/sudo -- "$@"
+fi
+/usr/bin/sudo -- "$@"
+if [ -f /usr/lib/volparossa-mail/app/scripts/mail_core_prepare.py ]; then
+    /usr/bin/volparossa-mail --prepare-install
+fi

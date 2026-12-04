@@ -19,7 +19,7 @@ struct Manifest {
     app_package: String,
     app_sha256: String,
     core_sha256: String,
-    dns_sha256: String,
+    dns_sha256: Option<String>,
 }
 
 fn open_input(path: &Path) -> Result<File> {
@@ -57,8 +57,11 @@ fn manifest(bundle: &Path, digest: &str) -> Result<Manifest> {
     verify_digest(digest, &Sha256::digest(&bytes), "manifest")?;
     let manifest: Manifest = serde_json::from_slice(&bytes)?;
     ensure!(
-        manifest.version == 1,
-        "unsupported application bundle version"
+        matches!(
+            (manifest.version, &manifest.dns_sha256),
+            (1, Some(_)) | (2, None)
+        ),
+        "unsupported application bundle version or DNS payload"
     );
     ensure!(
         manifest.app_package.starts_with("volparossa-")
@@ -104,11 +107,15 @@ impl Bundle {
         self.stage("app.deb", &self.manifest.app_sha256)
     }
 
-    pub(super) fn stage_core(&self) -> Result<(PathBuf, PathBuf)> {
-        Ok((
-            self.stage("core.deb", &self.manifest.core_sha256)?,
-            self.stage("private-dns-worker.deb", &self.manifest.dns_sha256)?,
-        ))
+    pub(super) fn stage_core(&self) -> Result<(PathBuf, Option<PathBuf>)> {
+        let core = self.stage("core.deb", &self.manifest.core_sha256)?;
+        let dns = self
+            .manifest
+            .dns_sha256
+            .as_deref()
+            .map(|digest| self.stage("private-dns-worker.deb", digest))
+            .transpose()?;
+        Ok((core, dns))
     }
 
     pub(super) fn staging(&self) -> &Path {
