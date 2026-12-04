@@ -8,6 +8,7 @@ use super::debian::{self, CORE, DNS, Package, PackageState};
 
 pub(super) const CONTRACT: &str = "volparossa-core-apps (= 1)";
 pub(super) const EMBEDDED_DNS: &str = "volparossa-core-dns (= 1)";
+pub(super) const PARTICIPANT: &str = "volparossa-core-participant (= 1)";
 const CLI: &str = "/usr/bin/volparossa";
 const WORKER: &str = "/usr/libexec/volparossa-dns-worker";
 const SOCKET: &str = "/run/volparossa/control/agent.sock";

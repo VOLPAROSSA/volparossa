@@ -738,6 +738,25 @@ jobs:
               dpkg-deb --fsys-tarfile /packages/new-core.deb | tar -xOf - ".$worker" | cmp - "$worker"
               test "$(cat /var/lib/volparossa/migration-check)" = "Core lifecycle upgrade marker"
               cmp /tmp/config.before /etc/volparossa/config.yaml
+              unit=/usr/lib/systemd/user/volparossa-participant@.service
+              test "$(dpkg-query -S "$unit")" = "volparossa: $unit"
+              systemd-analyze --man=no verify "$unit"
+              workspace=$(mktemp -d)
+              chown nobody:nogroup "$workspace"
+              runuser -u nobody -- sh -euc "
+                umask 077
+                printf \"%s\\n\" disposable-participant-release-probe-20261204 >\"\$1/passphrase\"
+                volparossa init --identity \"\$1/identity.key\" --passphrase-file \"\$1/passphrase\"
+                mkfifo \"\$1/node.log\"
+                volparossa-agent --discovery-only \"\$1\" >\"\$1/node.log\" &
+                node=\$!
+                trap \"kill -TERM \$node 2>/dev/null || true; wait \$node || true\" EXIT
+                exec 3<\"\$1/node.log\"
+                timeout 15 grep -m 1 PARTICIPANT_LISTENING <&3
+                kill -TERM \"\$node\"
+                wait \"\$node\"
+                trap - EXIT
+              " proof "$workspace"
             '
 
       - name: Require KVM and create output directory

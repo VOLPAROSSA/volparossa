@@ -189,6 +189,13 @@ pub(super) fn newer_version(candidate: &str, installed: &str) -> Result<bool> {
     }
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub(super) enum AptMode {
+    Install,
+    Upgrade,
+    InstallWithCoreUpgrade,
+}
+
 #[derive(Deserialize, Serialize)]
 pub(super) struct Transaction {
     app_name: String,
@@ -196,7 +203,7 @@ pub(super) struct Transaction {
     pub(super) core: PackageState,
     pub(super) dns: PackageState,
     required_archives: Vec<PathBuf>,
-    app_only: bool,
+    mode: AptMode,
 }
 
 impl Transaction {
@@ -207,7 +214,7 @@ impl Transaction {
             core: installed(CORE)?,
             dns: installed(DNS)?,
             required_archives: Vec::new(),
-            app_only: false,
+            mode: AptMode::Install,
         })
     }
 
@@ -215,10 +222,10 @@ impl Transaction {
         &mut self,
         stage: &Path,
         archives: Vec<PathBuf>,
-        app_only: bool,
+        mode: AptMode,
     ) -> Result<String> {
         self.required_archives = archives;
-        self.app_only = app_only;
+        self.mode = mode;
         let snapshot = stage.join("transaction.json");
         fs::write(&snapshot, serde_json::to_vec(self)?)?;
         let checker = stage.join("check-transaction");
@@ -250,12 +257,18 @@ impl Transaction {
             } else {
                 let package = archive_name(candidate)?;
                 ensure!(
-                    !expected.app_only
+                    !matches!(expected.mode, AptMode::Upgrade)
                         && package != observed.app_name
                         && package != CORE
                         && package != DNS,
                     "APT selected an unexpected archive for {package}"
                 );
+                if matches!(expected.mode, AptMode::InstallWithCoreUpgrade) {
+                    ensure!(
+                        matches!(installed(&package)?, PackageState::Absent),
+                        "APT selected an unauthorized upgrade for {package}"
+                    );
+                }
             }
             filename.clear();
         }
@@ -277,18 +290,22 @@ fn archive_name(path: &Path) -> Result<String> {
     Ok(one_row(&value)?.to_owned())
 }
 
-pub(super) fn apt(archives: &[PathBuf], guard: Option<String>, upgrade: bool) -> Result<()> {
+pub(super) fn apt(archives: &[PathBuf], guard: Option<String>, mode: AptMode) -> Result<()> {
     let mut command = system_command("/usr/bin/apt-get");
     if let Some(guard) = guard {
         command.arg("-o").arg(guard);
     } else {
         command.arg("--simulate");
     }
-    command.arg(if upgrade {
-        "--only-upgrade"
-    } else {
-        "--no-upgrade"
-    });
+    match mode {
+        AptMode::Install => {
+            command.arg("--no-upgrade");
+        }
+        AptMode::Upgrade => {
+            command.arg("--only-upgrade");
+        }
+        AptMode::InstallWithCoreUpgrade => {}
+    }
     let status = command
         .args([
             "-o",
