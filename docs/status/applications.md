@@ -2,6 +2,21 @@
 
 For the current checkpoints and open work, see the [implementation status](../IMPLEMENTATION_STATUS.md).
 
+## Public cooperative compute and source maintenance
+
+On 5 December 2026, Core merged four changes at `5d968938aea186a806769f77f55706084032aee2`. Each change passed its own disposable twelve-node trial. [Protected merge](https://github.com/VOLPAROSSA/volparossa/pull/549)
+
+| Source | Observed product behavior | Hosted evidence |
+| --- | --- | --- |
+| `a1d7957389ab4064325bf87f3e5225acd6066296` | Signed task eligibility refused ordinary brokers for a restricted public task. In a separate positive case the same owner retained the completed row and moved unfinished work to a third compatible broker after worker loss. | [Peer recovery](https://github.com/VOLPAROSSA/volparossa/actions/runs/47528454597), [Quality](https://github.com/VOLPAROSSA/volparossa/actions/runs/47530528369) |
+| `ac15554afcf63a7dc7b3f5bffd779003a39fe0f6` | The recipient reopened the original signed public assessment bundle offline, checked both judgments and opposite-peer reviews, and rejected the same selected reviewers in reversed order. | [Retained assessment](https://github.com/VOLPAROSSA/volparossa/actions/runs/47528090172), [Quality](https://github.com/VOLPAROSSA/volparossa/actions/runs/47528006546) |
+| `d1854c7f372d5520e141091ca2d75174e29e5f76` | Three nodes performed 8, 9 and 10 optimizer updates. A fourth key signed the holdout from a disjoint public passage. On its seven target tokens the pinned base loss was 4.38255 and aggregate loss 3.72718. Cold import and inference succeeded. Contributor-as-validator and wrong-validator publication both failed. | [Adapter aggregation](https://github.com/VOLPAROSSA/volparossa/actions/runs/47528548231), [Quality](https://github.com/VOLPAROSSA/volparossa/actions/runs/47529535714) |
+| `5f91e1df73ab43607988caeaebd63cfb42c18693` | The receiver recovered the 506-byte public Git bundle from a custody peer. Two pre-enrolled fixture approvers signed the same decision. Wrong authority, stale predecessor, reordered signatures and incomplete quorum failed. Read-back confirmed the predecessor after verification. | [Ref verification and custody](https://github.com/VOLPAROSSA/volparossa/actions/runs/47528344818), [Quality](https://github.com/VOLPAROSSA/volparossa/actions/runs/47528345032) |
+
+On cumulative source `552a48ba4b221bafe7dcf3daab29f21827e71cc8`, public custody passed. Recovery stopped during route selection before the public workflow began. The first assessment subject deposit returned zero confirmed holders before the assessment workflow began. Both runs completed guest cleanup and preserved host-state readback. The version-two owner-enrolled autonomous aggregation run passed. The owner published the approved aggregate and local successor, then a different node cold-fetched and used the selected weights. After corruption of the approved local extraction, restart restored the approved aggregate and a peer completed a new job. Corrupting that aggregate produced `aggregate_retirement_no_verified_predecessor` and withdrew broker admission. Both retries passed on that same commit. A third broker completed the unfinished job after worker loss. Offline verification reopened the retained assessment and rejected reversed reviewer order with `compute_policy_bundle_selected_authorities`. [Recovery retry](https://github.com/VOLPAROSSA/volparossa/actions/runs/47531831524), [assessment retry](https://github.com/VOLPAROSSA/volparossa/actions/runs/47531833857). [Custody](https://github.com/VOLPAROSSA/volparossa/actions/runs/47530309169), [recovery](https://github.com/VOLPAROSSA/volparossa/actions/runs/47530309130), [assessment](https://github.com/VOLPAROSSA/volparossa/actions/runs/47530309246), [autonomous aggregation](https://github.com/VOLPAROSSA/volparossa/actions/runs/47530309225)
+
+Independent organizations, general model improvement, poisoning resistance, autonomous source publication, release authority, deployment and full B03/B05/B06 acceptance remain open. The read-only ref decision authenticates its attached evidence. Its observed evidence was a custody fetch receipt.
+
 ## Mail shared Debian installation
 
 The shared installer assembled the original Mail `fd59f891` package, Core
