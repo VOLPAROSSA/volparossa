@@ -1,0 +1,23 @@
+[
+  {
+    "repository": "VOLPAROSSA/volparossa",
+    "workflow": ".github/workflows/browser-distribution.yml",
+    "revision": "a8926abe8f9157a8e6be16ca581fa09371b77d6f",
+    "run": 47547029420,
+    "attempt": 1,
+    "artifact": 15944196218,
+    "name": "browser-debian-installer-a8926abe8f9157a8e6be16ca581fa09371b77d6f-1",
+    "bytes": 123625634,
+    "sha256": "6026a6716891fc1500cef329ac2ed868eb2ba5eb5b0e59107bb76e45fec22a54",
+    "files": {
+      "volparossa-browser-debian13-amd64.tar.gz": {
+        "bytes": 123596220,
+        "sha256": "16ed5bcecae993f7e43d14fd599c2f0d39fa499caaeaeabe5eda81b287921192",
+        "output": "browser.tar.gz"
+      },
+      "volparossa-browser-debian13-amd64.tar.gz.sha256": {
+        "bytes": 107
+      }
+    }
+  }
+]
