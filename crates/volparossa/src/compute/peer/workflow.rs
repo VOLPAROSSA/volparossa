@@ -357,27 +357,8 @@ pub(super) async fn report_with_activity(
         )?)?;
         (enrollment, lock)
     } else {
-        let (mut enrollment, sources) = prepare(args)?;
-        if args.discovery.discover_peers && args.execute {
-            let versions = sources
-                .iter()
-                .map(|source| {
-                    serde_json::from_str::<serde_json::Value>(&source.dataset_json)
-                        .map(|value| value["version"].as_u64().unwrap_or(0))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let query = args.discovery.query(
-                enrollment
-                    .packages
-                    .iter()
-                    .map(|package| package.publisher_key.clone()),
-                enrollment
-                    .packages
-                    .iter()
-                    .any(|package| package.task.is_some()),
-                versions.contains(&2),
-                versions.contains(&3),
-            )?;
+        let (mut enrollment, sources, query) = prepare(args)?;
+        if let Some(query) = query.filter(|_| args.execute) {
             let selected = args.discovery.select(socket, query, cancelled).await?;
             enrollment.provider_keys = selected
                 .providers
@@ -418,7 +399,47 @@ pub(super) async fn report_with_activity(
     result
 }
 
-fn prepare(args: &Options) -> Result<(Enrollment, Vec<rpc::PublicDataset>)> {
+type Prepared = (
+    Enrollment,
+    Vec<rpc::PublicDataset>,
+    Option<rpc::EligibilityQuery>,
+);
+
+fn require_source(
+    query: &mut rpc::EligibilityQuery,
+    verified: &VerifiedPublicDataset,
+    has_task: bool,
+    first: bool,
+) -> Result<()> {
+    let code = verified.is_code_proposal();
+    ensure!(
+        first || query.require_code_proposal_v6 == code,
+        "compute_discovery_exclusive_code_profile"
+    );
+    ensure!(
+        !has_task || !(code || verified.is_principle()),
+        "compute_discovery_fixed_source_question"
+    );
+    query.require_code_proposal_v6 |= code;
+    query.require_principle_inference_v4 |= verified.is_principle();
+    query.require_derived_inference_v3 |= verified.is_derived();
+    query.require_document_inference_v2 |=
+        verified.is_document() && !(code || verified.is_principle() || verified.is_derived());
+    if let Some(profile) = verified.required_model_profile() {
+        let profile = profile.to_string();
+        ensure!(
+            query
+                .model_profile
+                .as_ref()
+                .is_none_or(|current| current == &profile),
+            "compute_discovery_incompatible_source_models"
+        );
+        query.model_profile = Some(profile);
+    }
+    Ok(())
+}
+
+fn prepare(args: &Options) -> Result<Prepared> {
     let plan: Plan = serde_json::from_slice(&read_file(
         args.plan
             .as_ref()
@@ -429,6 +450,20 @@ fn prepare(args: &Options) -> Result<(Enrollment, Vec<rpc::PublicDataset>)> {
         plan.version == 1 && (1..=MAX_PACKAGES).contains(&plan.packages.len()),
         "compute_workflow_plan_bound"
     );
+    let mut discovery = args
+        .discovery
+        .discover_peers
+        .then(|| {
+            args.discovery.query(
+                plan.packages
+                    .iter()
+                    .map(|package| package.publisher_key.clone()),
+                plan.packages.iter().any(|package| package.task.is_some()),
+                false,
+                false,
+            )
+        })
+        .transpose()?;
     let at = now()?;
     let mut packages = Vec::new();
     let mut sources = Vec::new();
@@ -444,6 +479,9 @@ fn prepare(args: &Options) -> Result<(Enrollment, Vec<rpc::PublicDataset>)> {
                 || (verified.is_document() && verified.row_count() == 1),
             "compute_workflow_package_row_profile"
         );
+        if let Some(query) = &mut discovery {
+            require_source(query, &verified, input.task.is_some(), packages.is_empty())?;
+        }
         packages.push(Package {
             publisher_key: public.publisher_key.clone(),
             manifest_id: hex::encode(verified.manifest_id()),
@@ -478,7 +516,7 @@ fn prepare(args: &Options) -> Result<(Enrollment, Vec<rpc::PublicDataset>)> {
     } else {
         validate_enrollment(&enrollment)?;
     }
-    Ok((enrollment, sources))
+    Ok((enrollment, sources, discovery))
 }
 
 fn validate_enrollment(enrollment: &Enrollment) -> Result<()> {
@@ -1376,7 +1414,7 @@ mod tests {
             expected_model_fingerprint: None,
             expected_replace_peers: false,
         };
-        let (enrollment, sources) = prepare(&options).unwrap();
+        let (enrollment, sources, _) = prepare(&options).unwrap();
         persist_enrollment(&options.directory, &enrollment, &sources).unwrap();
         Fixture {
             root,
@@ -1414,6 +1452,57 @@ mod tests {
         )
         .unwrap()
         .encode()
+    }
+
+    #[test]
+    fn discovery_enforces_signed_synthesis_profiles_across_packages() {
+        use volparossa_content::provider::compute::dataset::{
+            DERIVED_CLAIM_SCOPE, GROUNDED_DERIVED_CONTENT_TYPE,
+        };
+
+        let mut fixture = fixture(2);
+        let publisher = hex::encode(fixture.options.provider_key[0].as_bytes());
+        fixture.options.provider_key.clear();
+        fixture.options.discovery.discover_peers = true;
+        let original = "Public subject";
+        let original_manifest = signed_profile(&fixture, original, "text/plain");
+        let mut dataset = serde_json::json!({
+            "version":5,"visibility":"public","license":"CC0-1.0",
+            "source_manifest_hex":hex::encode(original_manifest),"original_source":original,
+            "model_profile":"smollm2-360m-v1","level":1,"claim_scope":DERIVED_CLAIM_SCOPE,
+            "inference":[{"question":"Summarize","context":"result","inputs":[{
+                "text":"result","provider_key":publisher,"job_id":"1".repeat(32),
+                "report_sha256":"2".repeat(64),"package_manifest_id":"3".repeat(64),
+                "model_fingerprint":"4".repeat(64),"output_index":0,"parent_index":0,
+                "source_start":0,"source_end":5,"piece_start":0,"piece_end":6}]}]
+        });
+        let replace = |index, dataset: &serde_json::Value| {
+            let bytes = dataset.to_string();
+            task::write_bytes(
+                &fixture.root.path().join(format!("input-{index}.json")),
+                bytes.as_bytes(),
+                true,
+            )
+            .unwrap();
+            task::write_bytes(
+                &fixture.root.path().join(format!("input-{index}.bin")),
+                &signed_profile(&fixture, &bytes, GROUNDED_DERIVED_CONTENT_TYPE),
+                true,
+            )
+            .unwrap();
+        };
+        replace(0, &dataset);
+        let (_, _, query) = prepare(&fixture.options).unwrap();
+        let query = query.unwrap();
+        assert_eq!(query.model_profile.as_deref(), Some("smollm2-360m-v1"));
+        assert!(query.require_derived_inference_v3);
+        assert!(!query.require_document_inference_v2);
+        dataset["model_profile"] = "smollm2-1.7b-v1".into();
+        replace(1, &dataset);
+        assert_eq!(
+            prepare(&fixture.options).err().unwrap().to_string(),
+            "compute_discovery_incompatible_source_models"
+        );
     }
 
     #[test]
@@ -1457,7 +1546,7 @@ mod tests {
         )
         .unwrap();
         fixture.options.directory = fixture.root.path().join("document-workflow");
-        let (enrollment, sources) = prepare(&fixture.options).unwrap();
+        let (enrollment, sources, _) = prepare(&fixture.options).unwrap();
         assert_eq!(enrollment.provider_keys.len(), 2); // Overall enrollment still pins two independent peers.
         assert_eq!(enrollment.packages[0].rows, 1);
         persist_enrollment(&fixture.options.directory, &enrollment, &sources).unwrap();
@@ -1645,7 +1734,7 @@ mod tests {
         let restored: Enrollment = serde_json::from_value(legacy).unwrap();
         assert_eq!(restored.scheduling, Scheduling::BatchBarrierV1);
         fixture.options.batch_barrier = false;
-        let (selected, _) = prepare(&fixture.options).unwrap();
+        let (selected, _, _) = prepare(&fixture.options).unwrap();
         assert_eq!(selected.scheduling, Scheduling::ReadyRowsV1);
         assert_eq!(
             serde_json::to_value(selected).unwrap()["scheduling"],

@@ -47,6 +47,52 @@ agent_jobs_peer_recovery_phase_finish() {
     content_provider_stop_control_observer || fail PEER_RECOVERY_CONTROL_NOT_DRAINED
 }
 
+# Require the actual default brokers to decline a signed fixed-contract package
+# before the workflow creates an enrollment. The ordinary job below then uses them.
+agent_jobs_peer_recovery_refusal() {
+    refusal_root=$jobs_source/profile-refusal
+    setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups --no-new-privs \
+        sh -eu -c 'umask 077; mkdir "$1"; printf %s "Public fixture" >"$1/source"' sh "$refusal_root" || return 1
+    agent_jobs_cli client content publish --input "$refusal_root/source" --name disposable-profile-source \
+        --revision 1 --content-type text/plain --identity "$jobs_source/identity.key" \
+        --passphrase-file "$jobs_source/passphrase" --cache "$refusal_root/source-cache" \
+        --manifest "$refusal_root/source.pb" --lifetime-seconds 3600 >/dev/null || return 1
+    setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups --no-new-privs \
+        python3 -B - "$refusal_root" "$jobs_publisher" <<'PYTHON' || return 1
+import json
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+source = (root / "source").read_text()
+package = {"version": 4, "visibility": "public", "license": "CC0-1.0",
+           "source_manifest_hex": (root / "source.pb").read_bytes().hex(),
+           "output_contract": "principle_assessment_v1", "inference": [
+               {"question": "Assess this public subject.", "context": source,
+                "start": 0, "end": len(source.encode())}]}
+(root / "package").write_text(json.dumps(package))
+(root / "plan").write_text(json.dumps({"version": 1, "packages": [
+    {"publisher_key": sys.argv[2], "dataset": str(root / "package"),
+     "dataset_manifest": str(root / "package.pb")}]}))
+PYTHON
+    agent_jobs_cli client content publish --input "$refusal_root/package" --name disposable-profile-task \
+        --revision 1 --content-type application/vnd.volparossa.agent-principle.v4+json \
+        --identity "$jobs_source/identity.key" --passphrase-file "$jobs_source/passphrase" \
+        --cache "$refusal_root/package-cache" --manifest "$refusal_root/package.pb" --lifetime-seconds 1800 \
+        >/dev/null || return 1
+    capture_product_logs
+    refusal_baseline=$(client_log_baseline_ms) || return 1
+    if agent_jobs_peer_recovery_cli compute peer workflow --plan "$refusal_root/plan" \
+        --discover-peers --directory "$refusal_root/workflow" --execute \
+        >"$WORK/agent-jobs-peer-recovery-profile-output" 2>"$WORK/agent-jobs-peer-recovery-profile.err"; then
+        return 1
+    fi
+    grep -Fq CONTENT_UNAVAILABLE "$WORK/agent-jobs-peer-recovery-profile.err" || return 1
+    [ ! -e "$refusal_root/workflow" ] || return 1
+    capture_product_logs
+    awk -v since="$refusal_baseline" '$1 > since && $3 == "event=COMPUTE_DISCOVERY_PROFILE_MISMATCH" { print; matched=1 }
+        END { exit !matched }' "$WORK/logs-client.txt" >"$WORK/agent-jobs-peer-recovery-profile-refusal.txt"
+}
+
 agent_jobs_peer_recovery_run() {
     recovery_script=$source_directory/tests/integration/agent-jobs-peer-recovery-smoke.py
     PHASE=agent-jobs-peer-recovery-enrollment
@@ -59,6 +105,7 @@ agent_jobs_peer_recovery_run() {
         -- "$binary_directory/volparossa" content recipient-key --identity "$WORK/state-relay3/identity.key" \
         --passphrase-file "$WORK/credential-relay3/identity-passphrase" \
         >"$WORK/agent-jobs-relay3-public.json" || fail PEER_RECOVERY_NEW_KEY_FAILED
+    agent_jobs_peer_recovery_refusal || fail PEER_RECOVERY_PROFILE_REFUSAL_UNPROVEN
     agent_jobs_peer_recovery_phase_start initial
     # A single unchanged owner command discovers the initial two peers and later
     # a new third peer. No provider list or resume command is supplied after launch.

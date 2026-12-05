@@ -1119,6 +1119,11 @@ distinct peers with the same exact model fingerprint. `--model-fingerprint` opti
 a particular model; `--max-peers 2..4` limits this job's enrolled pool, not the size of the network.
 Without an explicit model pin this is compatibility selection, not a claim to choose the smartest
 model or fastest workers. Generic content providers without an eligible broker are not executors.
+For a newly discovered workflow, the coordinator uses each verified package's inference
+contract. Grounded and parent-only synthesis require the signed base profile. A principle
+assessment requires a broker offering structured principle inference. An exclusively
+code-proposal broker can serve only compatible code packages. A pool must serve the
+whole plan, so incompatible signed model profiles fail before enrollment.
 Temporary busy/unavailable observations are retried every two seconds within one 150-second
 window, including initial route setup and probes; retries do not renew that deadline. Policy
 and protocol failures stop selection. Fixed diagnostic categories retain no task or publisher

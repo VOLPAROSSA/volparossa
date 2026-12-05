@@ -38,7 +38,7 @@ impl ReadyWork {
             )?)?;
             (enrollment, lock)
         } else {
-            let (enrollment, sources) = prepare(&args)?;
+            let (enrollment, sources, _) = prepare(&args)?;
             validate_expected_task(
                 &enrollment,
                 args.expected_task.as_ref().expect("checked task"),

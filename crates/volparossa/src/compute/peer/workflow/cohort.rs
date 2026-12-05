@@ -384,7 +384,7 @@ pub(crate) async fn report_group_with_activity(
                 MAX_PLAN_BYTES,
             )?)?
         } else {
-            let (enrollment, sources) = prepare(options)?;
+            let (enrollment, sources, _) = prepare(options)?;
             validate_expected_task(
                 &enrollment,
                 options.expected_task.as_ref().expect("checked selection"),
