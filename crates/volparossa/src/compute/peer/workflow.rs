@@ -10,7 +10,9 @@ use std::{
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
 };
 
-use volparossa_content::provider::compute::dataset::VerifiedPublicDataset;
+use volparossa_content::{
+    model_profile::ModelProfile, provider::compute::dataset::VerifiedPublicDataset,
+};
 
 use super::*;
 
@@ -68,6 +70,9 @@ pub(crate) struct Options {
     /// Two to four explicit peers at enrollment; stored unchanged for subsequent invocations.
     #[arg(long, value_parser = parse_key, required_unless_present_any = ["resume", "discover_peers"], conflicts_with_all = ["resume", "discover_peers"])]
     provider_key: Vec<VerifyingKey>,
+    /// Select a recognized base model for discovery. The enrolled workers must share one exact fingerprint.
+    #[arg(long, requires = "discover_peers")]
+    model_profile: Option<ModelProfile>,
     #[command(flatten)]
     discovery: discovery::Options,
     /// New rounds per invocation, or per continuation window with --follow; not a worker lease.
@@ -123,6 +128,7 @@ impl Options {
             plan,
             directory,
             provider_key: provider_keys,
+            model_profile: None,
             discovery: discovery::Options::default(),
             max_batches,
             max_seconds,
@@ -381,6 +387,7 @@ pub(super) async fn report_with_activity(
                 "maximum_rounds_this_invocation":args.max_batches,"maximum_seconds_per_worker":args.max_seconds,
                 "private_data_supported":false,"automatic_source_discovery":false,"new_directory":args.directory,
                 "discover_peers":args.discovery.discover_peers,
+                "requested_model_profile":args.model_profile,
                 "replace_peers":args.discovery.replace_peers,
                 "scheduling":enrollment.scheduling,
                 "pending_failure":false,"follow":args.follow.follow}),
@@ -464,6 +471,9 @@ fn prepare(args: &Options) -> Result<Prepared> {
             )
         })
         .transpose()?;
+    if let Some(query) = &mut discovery {
+        query.model_profile = args.model_profile.map(|profile| profile.to_string());
+    }
     let at = now()?;
     let mut packages = Vec::new();
     let mut sources = Vec::new();
@@ -1407,6 +1417,7 @@ mod tests {
             resume: false,
             batch_barrier: true,
             provider_key: vec![publisher.verifying_key(), peer.verifying_key()],
+            model_profile: None,
             discovery: discovery::Options::default(),
             max_batches: 1,
             max_seconds: 600,
@@ -1466,6 +1477,16 @@ mod tests {
         let publisher = hex::encode(fixture.options.provider_key[0].as_bytes());
         fixture.options.provider_key.clear();
         fixture.options.discovery.discover_peers = true;
+        fixture.options.model_profile = Some(ModelProfile::Smol360);
+        assert_eq!(
+            prepare(&fixture.options)
+                .unwrap()
+                .2
+                .unwrap()
+                .model_profile
+                .as_deref(),
+            Some("smollm2-360m-v1")
+        );
         let original = "Public subject";
         let original_manifest = signed_profile(&fixture, original, "text/plain");
         let mut dataset = serde_json::json!({
@@ -1478,7 +1499,7 @@ mod tests {
                 "model_fingerprint":"4".repeat(64),"output_index":0,"parent_index":0,
                 "source_start":0,"source_end":5,"piece_start":0,"piece_end":6}]}]
         });
-        let replace = |index, dataset: &serde_json::Value| {
+        let replace = |fixture: &Fixture, index, dataset: &serde_json::Value| {
             let bytes = dataset.to_string();
             task::write_bytes(
                 &fixture.root.path().join(format!("input-{index}.json")),
@@ -1488,19 +1509,25 @@ mod tests {
             .unwrap();
             task::write_bytes(
                 &fixture.root.path().join(format!("input-{index}.bin")),
-                &signed_profile(&fixture, &bytes, GROUNDED_DERIVED_CONTENT_TYPE),
+                &signed_profile(fixture, &bytes, GROUNDED_DERIVED_CONTENT_TYPE),
                 true,
             )
             .unwrap();
         };
-        replace(0, &dataset);
+        replace(&fixture, 0, &dataset);
         let (_, _, query) = prepare(&fixture.options).unwrap();
         let query = query.unwrap();
         assert_eq!(query.model_profile.as_deref(), Some("smollm2-360m-v1"));
         assert!(query.require_derived_inference_v3);
         assert!(!query.require_document_inference_v2);
+        fixture.options.model_profile = Some(ModelProfile::Default135);
+        assert_eq!(
+            prepare(&fixture.options).err().unwrap().to_string(),
+            "compute_discovery_incompatible_source_models"
+        );
+        fixture.options.model_profile = None;
         dataset["model_profile"] = "smollm2-1.7b-v1".into();
-        replace(1, &dataset);
+        replace(&fixture, 1, &dataset);
         assert_eq!(
             prepare(&fixture.options).err().unwrap().to_string(),
             "compute_discovery_incompatible_source_models"

@@ -57,6 +57,8 @@ pub(crate) enum Command {
     Document(Box<document::Options>),
     /// Verify a bounded public ref decision under externally pinned governance without updating Git.
     VerifyRepositoryDecision(Box<repository_decision::Options>),
+    /// Verify the selected quorum and a separate authorized builder's signed checks and artifact.
+    VerifyRepositoryBuild(Box<repository_decision::build::Options>),
     /// Two selected peers assess one public publication and cross-review a local concept verdict.
     PolicyAssess(Box<policy_assessment::Options>),
     /// Package complete public assessments with their original provider-signed Poll replies.
@@ -287,6 +289,7 @@ pub(crate) async fn run(command: Command, socket: &Path) -> Result<()> {
         Command::Task(args) => return task::run(&args, socket).await,
         Command::Document(args) => return document::run(&args, socket).await,
         Command::VerifyRepositoryDecision(args) => repository_decision::verify(&args)?,
+        Command::VerifyRepositoryBuild(args) => repository_decision::build::verify(&args)?,
         Command::PolicyAssess(args) => return policy_assessment::run(&args, socket).await,
         Command::PolicyPack(args) => return policy_assessment::transfer::pack(&args),
         Command::PolicyFetch(args) => {
