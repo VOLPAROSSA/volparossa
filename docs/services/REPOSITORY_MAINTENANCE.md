@@ -238,6 +238,28 @@ release signing and client activation separately authorized.
 | Decentralized recovery | Remove the original publisher and isolate a compromised replica. Recover source, review history, trusted release metadata and artifacts from independent replicas. With sufficient surviving authority, publish a reviewed successor. A fresh client with its provisioned root must verify the eligible release and reject substituted bytes. A previously updated client must reject metadata older than its trusted counters. |
 | Activation and owner control | Interrupt a staged update, exercise owner pause and fail the new version's health check. Demonstrate compatible recovery, preserved private state and trust counters, and a subsequent authorized update. |
 
+## Verifying a retained public ref decision
+
+An owner can run `volparossa compute peer verify-repository-decision` offline.
+Supply the local enrollment file and its previously trusted SHA-256, the
+independently observed current commit, the selected candidate, the recovered
+bundle, the evidence file, the decision and the approval manifests. The owner
+must separately verify the Git object history, the candidate parent and the
+meaning of the review evidence. The command reads the files and emits a JSON
+receipt. It does not update a ref, sign a release or execute project code.
+
+A version 1 enrollment binds the repository UUID, a single simple branch
+under `refs/heads/`, its predecessor, an epoch, a proposer, two through eight
+ordered dedicated approver keys, a quorum of at least two, an expiry and
+the purpose `approve_public_git_ref_successor_v1`. The external owner is
+responsible for governance and independent control of the enrolled keys.
+Each approver signs the exact decision bytes using the native content manifest
+named `repository-ref-decision` at the enrolled epoch with media type
+`application/vnd.volparossa.repository-ref-decision.v1+json`. The decision
+binds the enrollment digest, repo, ref, epoch, both commit IDs and the SHA-256
+of the bundle and evidence. The validity window is at most an hour. Supply
+the quorum in its original relative order while every authorization is valid.
+
 ## Primary integration references
 
 - [GitHub App installation tokens and narrowed repository permissions](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
