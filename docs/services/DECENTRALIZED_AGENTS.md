@@ -1117,6 +1117,12 @@ owner-enabled continuation candidate are described below.
 
 ### Automatic executor selection
 
+An owner can add `--model-profile smollm2-135m-v1` to `compute peer workflow
+--discover-peers` to select a base model for public work. Every signed source
+must permit that profile. Enrollment pins the full model and adapter fingerprint
+shared by the chosen peers, including for replacement. If no compatible cohort
+is available, discovery ends before it creates a workflow directory.
+
 For a new `compute peer workflow`, `task` or `document`, use `--discover-peers` instead of
 explicit `--provider-key` arguments. Source publishers and public-input authorization remain
 explicit. Discovery exchanges only publisher eligibility and required model/profile metadata,
