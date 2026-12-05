@@ -457,7 +457,7 @@ fn prepare(args: &Options) -> Result<Prepared> {
             args.discovery.query(
                 plan.packages
                     .iter()
-                    .map(|package| package.publisher_key.clone()),
+                    .map(|package| package.publisher_key.to_ascii_lowercase()),
                 plan.packages.iter().any(|package| package.task.is_some()),
                 false,
                 false,
