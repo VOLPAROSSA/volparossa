@@ -8,6 +8,48 @@ agent_ready_dag_cli() {
     agent_task_graph_cli "$@"
 }
 
+agent_ready_dag_model_refusal() {
+    completed_package=$dag_root/node-0002/synthesis/level-01-group-0000/package-0000
+    alternate=$jobs_source/derived-model-selection
+    setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups --no-new-privs \
+        python3 -B - "$completed_package" "$alternate" <<'PYTHON' || return 1
+import json
+from pathlib import Path
+import sys
+original, target = map(Path, sys.argv[1:])
+value = json.loads((original / "dataset.json").read_bytes())
+if value["version"] != 3 or value["model_profile"] != "smollm2-360m-v1":
+    raise ValueError("unexpected completed synthesis package")
+target.mkdir(mode=0o700)
+value["model_profile"] = "smollm2-1.7b-v1"
+(target / "dataset").write_text(json.dumps(value, separators=(",", ":")))
+PYTHON
+    agent_jobs_cli client content publish --input "$alternate/dataset" --name disposable-synthesis-selection \
+        --revision 1 --content-type application/vnd.volparossa.agent-derived.v3+json \
+        --identity "$jobs_source/identity.key" --passphrase-file "$jobs_source/passphrase" \
+        --cache "$alternate/cache" --manifest "$alternate/manifest" --lifetime-seconds 300 \
+        >"$WORK/agent-ready-dag-alternate-publish.json" || return 1
+    agent_jobs_cli client compute peer capabilities --provider-key "$jobs_key_a" \
+        >"$WORK/agent-ready-dag-alternate-peer.json" || return 1
+    if agent_jobs_cli client compute peer submit --row 0 --provider-key "$jobs_key_a" \
+        --dataset "$alternate/dataset" --dataset-manifest "$alternate/manifest" --publisher-key "$jobs_publisher" \
+        --handle "$alternate/job.json" --execute > /dev/null 2>"$WORK/agent-ready-dag-alternate-refusal.err"; then
+        return 1
+    fi
+    grep -Fxq 'Error: compute_derived_model_profile' "$WORK/agent-ready-dag-alternate-refusal.err" || return 1
+    [ ! -e "$alternate/job.json" ] || return 1
+    setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups --no-new-privs \
+        python3 -B - "$alternate" "$completed_package" "$jobs_key_a" >"$WORK/agent-ready-dag-alternate-source.json" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+alternate, original = map(Path, sys.argv[1:3])
+print(json.dumps(dict(provider_key=sys.argv[3], original=(original/"dataset.json").read_bytes().hex(),
+    original_manifest=(original/"dataset.manifest").read_bytes().hex(), alternate=(alternate/"dataset").read_bytes().hex(),
+    alternate_manifest=(alternate/"manifest").read_bytes().hex(), handle_exists=(alternate/"job.json").exists())))
+PYTHON
+}
+
 agent_ready_dag_run() {
     dag_root=$jobs_source/ready-dag
     dag_script=$source_directory/tests/integration/agent-ready-dag-smoke.py
@@ -76,6 +118,7 @@ agent_ready_dag_run() {
         fail READY_DAG_REAL_EXECUTION_INCOMPLETE
     fi
     python3 -B "$dag_script" collect "$WORK" result || fail READY_DAG_RETAINED_FILES_INVALID
+    agent_ready_dag_model_refusal || fail READY_DAG_SIGNED_MODEL_REFUSAL_UNPROVEN
     content_custody_phase_finish 4
     benchmark_disconnect_route agent-jobs || fail READY_DAG_ROUTE_CLEANUP_FAILED
     PHASE=agent-ready-dag-offline-completed-resume

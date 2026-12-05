@@ -110,7 +110,7 @@ fn check_handle(
             && handle.binding.task.as_ref() == task
             && handle.binding.model_fingerprint == fingerprint
             && handle.capabilities.model_fingerprint == fingerprint
-            && supports_source(source, &handle.capabilities)
+            && check_source_support(source, &handle.capabilities).is_ok()
             && (task.is_none() || handle.capabilities.task_derivation_v1)
             && rpc::nonzero_hex(&handle.binding.job_id, 32)
             && handle.binding.expires_unix_seconds > 0
@@ -192,10 +192,7 @@ fn profile(
         caps.model_fingerprint == fingerprint,
         "compute_distribute_incompatible_models"
     );
-    ensure!(
-        supports_source(source, caps),
-        "compute_peer_document_not_supported"
-    );
+    check_source_support(source, caps)?;
     ensure!(
         task.is_none() || caps.task_derivation_v1,
         "compute_peer_task_not_supported"

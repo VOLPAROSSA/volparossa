@@ -1139,6 +1139,11 @@ window, including initial route setup and probes; retries do not renew that dead
 and protocol failures stop selection. Fixed diagnostic categories retain no task or publisher
 body and do not turn an unsuccessful query into proof of available workers.
 
+When an owner supplies explicit peer keys for a synthesis task, the requester also
+checks the peer's full base model identity against the signed v3 or v5 package.
+A mismatched model is refused before a fresh job handle or submission. Ready-queue
+dispatch and replacement use the same check.
+
 The original peer keys and model fingerprint are saved before any task submission. Fresh
 pre-submit capabilities and retained job bindings must match that fingerprint. Discovery observes
 availability; it does not reserve capacity, and a peer may become busy or leave afterward.
