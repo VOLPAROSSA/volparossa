@@ -621,8 +621,21 @@ jobs:
           sha256sum "$native_binary"
           printf 'VOLPAROSSA_ALPHA_MPQUIC=%s\n' "$native_binary" >>"$GITHUB_ENV"
 
+      - name: Retrieve the original shared Core release candidate
+        if: github.ref_name == 'trial/released-mail-core-attachment-20261205' && inputs.scenario == 'alpha' && inputs.mail_shared_attachment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          verified=$RUNNER_TEMP/verified-core
+          python3 -B tests/packaging/original-actions-artifacts.py tests/packaging/browser-shared-core-pin.json "$verified"
+          package=$verified/volparossa_0.1.0-5_amd64.deb
+          mv "$verified/core.deb" "$package"
+          test "$(dpkg-deb -f "$package" X-Volparossa-Compute)" = excluded
+          printf 'VOLPAROSSA_ALPHA_PACKAGE=%s\n' "$package" >>"$GITHUB_ENV"
+
       - name: Build twice and verify exact candidate Debian package
-        if: env.VOLPAROSSA_ALPHA_SCENARIO == 'alpha'
+        if: env.VOLPAROSSA_ALPHA_SCENARIO == 'alpha' && github.ref_name != 'trial/released-mail-core-attachment-20261205'
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/volparossa-package-target
           VMP_BUILD_JOBS: 2
@@ -779,6 +792,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [[ $GITHUB_REF_NAME == trial/released-mail-core-attachment-20261205 ]]; then
+            repo=VOLPAROSSA/volparossa-mail
+            archive=volparossa-mail-debian13-amd64.tar.gz
+            dir=$RUNNER_TEMP/shared-mail-bundle
+            mkdir "$dir"
+            gh release download v0.1.8-7 -R "$repo" -p "$archive" -D "$dir"
+            gh release verify-asset v0.1.8-7 "$dir/$archive" -R "$repo"
+            digest=c364b20d6e8eb4b208d2f57b06a999a2a2b961d9b693d5227f531627e6e496c4
+            echo "$digest  $dir/$archive" | sha256sum --strict -c
+            mv "$dir/$archive" "$dir/mail.tar.gz"
+            printf 'archive_sha256=%s\n' "$digest" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
           record=tests/packaging/mail-live-attachment-pins.json
           python3 -B tests/packaging/original-actions-artifacts.py "$record" "$RUNNER_TEMP/shared-mail-bundle"
           digest=$(jq -er '.[0].files["volparossa-mail-debian13-amd64.tar.gz"].sha256' "$record")
@@ -3112,8 +3138,13 @@ jobs:
           set -euo pipefail
           [[ $MAIL_SHARED_ATTACHMENT_SHA256 =~ ^[0-9a-f]{64}$ ]]
           core=$(jq -er '.package.version' "$VOLPAROSSA_ALPHA_OUTPUT/package/package-lifecycle.json")
-          jq -e --arg digest "$MAIL_SHARED_ATTACHMENT_SHA256" --arg core "$core" '
-            . == {schema_version:1, archive_sha256:$digest, core:$core, mail:"0.1.7-1",
+          mail=0.1.7-1
+          if [[ $GITHUB_REF_NAME == trial/released-mail-core-attachment-20261205 ]]; then
+            mail=0.1.8-7
+            test "$core" = 0.1.0-5
+          fi
+          jq -e --arg digest "$MAIL_SHARED_ATTACHMENT_SHA256" --arg core "$core" --arg mail "$mail" '
+            . == {schema_version:1, archive_sha256:$digest, core:$core, mail:$mail,
              attachment:true, unauthorized_owner_denied:true, network_connected:false,
              private_config:true, core_preserved:true, cleanup:true}
           ' "$VOLPAROSSA_ALPHA_OUTPUT/package/mail-live-attachment.json" >/dev/null
@@ -3138,7 +3169,7 @@ jobs:
             | cmp - "$RUNNER_TEMP/volparossa-package-dns/first/volparossa-dns-worker"
 
       - name: Upload the tested Debian Core package
-        if: inputs.scenario == 'alpha'
+        if: inputs.scenario == 'alpha' && github.ref_name != 'trial/released-mail-core-attachment-20261205'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: volparossa-core-debian13-amd64-${{ github.sha }}-${{ github.run_attempt }}

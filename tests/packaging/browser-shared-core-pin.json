@@ -1,0 +1,23 @@
+[
+  {
+    "repository": "VOLPAROSSA/volparossa",
+    "workflow": ".github/workflows/alpha-topology.yml",
+    "revision": "db6622c6e94aa62f2a1240084434fcd971e8a0c0",
+    "run": 47526166477,
+    "attempt": 1,
+    "artifact": 15936815896,
+    "name": "volparossa-core-debian13-amd64-db6622c6e94aa62f2a1240084434fcd971e8a0c0-1",
+    "bytes": 23182319,
+    "sha256": "e55708fa514710ba3db057d2e21000ebdbcd3b2015b6ec3ccfeaa11aa4c8db48",
+    "files": {
+      "volparossa_0.1.0-5_amd64.deb": {
+        "bytes": 23181892,
+        "sha256": "4e4c424befd5ce86e47e7fab1bc1a28d8e4bae34377effc427ff935b7987a1a4",
+        "output": "core.deb"
+      },
+      "volparossa_0.1.0-5_amd64.deb.sha256": {
+        "bytes": 95
+      }
+    }
+  }
+]

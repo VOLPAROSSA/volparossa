@@ -69,7 +69,8 @@ socket_inode=$(stat -Lc '%d:%i' "$socket")
 sha256sum "$core" /var/lib/volparossa/identity.key >"$work/core.sha256"
 
 stage=install-mail-with-live-core
-rm "$bundle/core.deb" "$bundle/private-dns-worker.deb"
+rm "$bundle/core.deb"
+if [ -f "$bundle/private-dns-worker.deb" ]; then rm "$bundle/private-dns-worker.deb"; fi
 mail_may_be_installed=yes
 printf 'y\n' | "$bundle/install" --install
 test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-mail)" = "install ok installed $mail_version"
