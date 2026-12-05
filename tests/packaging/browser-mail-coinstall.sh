@@ -90,4 +90,17 @@ test "$(dpkg-query -S /usr/libexec/volparossa-dns-worker)" = 'volparossa: /usr/l
 for unit in volparossa-agent volparossa-helper volparossa-mpquic; do
     test "$(systemctl --root=/ is-enabled "$unit.service" || true)" = disabled
 done
+volparossa browser grant --help >"$work/grant-help"
+for flag in --app-uid --hostname --port --partition --lifetime-seconds --output; do
+    grep -F -- "$flag" "$work/grant-help" >/dev/null
+done
+# No system routing service runs in this install-only guest. A request must
+# leave no grant output until a real operator, policy and routing daemon exist.
+output=/home/mail-owner/disconnected-grant.json
+if runuser -u mail-owner -- volparossa browser grant --app-uid 10001 --hostname example.test \
+    --port 443 --partition 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+    --output "$output" >"$work/denied-grant" 2>&1; then exit 1; fi
+test ! -e "$output"
+test ! -S /run/volparossa/control/agent.sock
+printf '%s\n' 'PASS packaged grant CLI present; dormant system service issued no grant.'
 printf 'PASS order=%s first_core=%s final_core=%s mail=0.1.8-7\n' "$first/$second" "$first_core" "$final_core"

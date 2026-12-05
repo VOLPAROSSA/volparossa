@@ -37,6 +37,19 @@ jobs:
           test "$(dpkg-deb -f "$bundle/core.deb" Version)" = 0.1.0-5
           test "$(dpkg-deb -f "$bundle/core.deb" X-Volparossa-Compute)" = excluded
           dpkg-deb -f "$bundle/app.deb" Depends | tr ',' '\n' | sed 's/^ *//' | grep -Fx 'volparossa-core-participant (= 1)'
+          previous=$RUNNER_TEMP/previous-core
+          mkdir "$previous"
+          old=volparossa_0.1.0-4_amd64.deb
+          gh release download v0.1.0-4 -R VOLPAROSSA/volparossa -p "$old" -D "$previous"
+          gh release verify-asset v0.1.0-4 "$previous/$old" -R VOLPAROSSA/volparossa
+          echo "a31f831348a080c28361f58fc0e59d478c959c18cac45a4e9a9878fb86760ec0  $previous/$old" | sha256sum --strict -c
+          mv "$previous/$old" "$previous/core.deb"
+          cp "$bundle/app.deb" "$bundle/volparossa-app-install" "$previous/"
+          if sh packaging/build-app-bundle.sh --preview "$previous" "$dist/rejected.tar.gz" >"$proof/old-input.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'Browser distribution requires the shared Core built without compute.' "$proof/old-input.log"
+          test ! -e "$dist/rejected.tar.gz"
           export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           archive=volparossa-browser-debian13-amd64.tar.gz
           sh packaging/build-app-bundle.sh --build "$bundle" "$dist/$archive"
