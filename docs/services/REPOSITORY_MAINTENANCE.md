@@ -260,6 +260,26 @@ binds the enrollment digest, repo, ref, epoch, both commit IDs and the SHA-256
 of the bundle and evidence. The validity window is at most an hour. Supply
 the quorum in its original relative order while every authorization is valid.
 
+## Verifying a fixture build and its original quorum
+
+`volparossa compute peer verify-repository-build` consumes a newly endorsed
+decision whose evidence is the original native builder manifest. The owner
+also supplies the prior build-policy digest, policy, build report, artifact
+and two saved check outputs. This separate policy pins the v1 ref enrollment,
+builder and prospective publisher. Both must be distinct from each other,
+the proposer and every enrolled approver. Publication requires a separate
+action and authorization.
+
+The first supported recipe, `public-readme-gzip-v1`, compresses the selected
+benign repository's README with gzip using level 9 and fixed header time.
+The two enrolled checks require the exact direct parent and identical
+rebuild bytes. The original signed report binds their exit codes and output
+digests, both commits, the bundle and artifact digests, the policy and the build
+times. The verifier checks these records against files chosen by the operator.
+It reads existing evidence and reports the builder's authenticated conclusions.
+Independent operation of the builder and reviewer organizations remains an
+external governance requirement.
+
 ## Primary integration references
 
 - [GitHub App installation tokens and narrowed repository permissions](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
