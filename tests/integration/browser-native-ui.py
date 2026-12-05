@@ -86,18 +86,59 @@ class Display:
         self.press(name, True)
         self.press(name, False)
 
+    def dialog_observation(self):
+        tree = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True,
+                                       errors="replace", timeout=3)
+        seen = {"mapped_dialog": False, "native_browser_dialog": False,
+                "portal_dialog": False, "grant_title": False, "ordinary_open_title": False}
+        for window, title, wm_class in re.findall(
+                r'^\s*(0x[0-9a-f]+) "([^"\n]*)": \("[^"\n]*" "([^"\n]*)"\)', tree, re.M):
+            props = subprocess.run(["xprop", "-id", window, "_NET_WM_WINDOW_TYPE"],
+                                   capture_output=True, text=True, errors="replace", timeout=3)
+            if "_NET_WM_WINDOW_TYPE_DIALOG" not in props.stdout:
+                continue
+            details = subprocess.run(["xwininfo", "-id", window], capture_output=True,
+                                     text=True, errors="replace", timeout=3)
+            if "Map State: IsViewable" not in details.stdout:
+                continue
+            seen["mapped_dialog"] = True
+            seen["native_browser_dialog"] |= "volparossa" in wm_class.lower()
+            seen["portal_dialog"] |= "portal" in wm_class.lower()
+            seen["grant_title"] |= title.startswith("Choose a private VOLPAROSSA routing grant")
+            seen["ordinary_open_title"] |= title.startswith("Open File") or title.startswith("Open Files")
+        return seen
+
     def select_file(self, path, work, sequence):
         if not re.fullmatch(r"/[A-Za-z0-9/_.-]{1,511}", str(path)):
             raise ValueError("unsupported fixture path")
         def chooser():
             tree = subprocess.check_output(["xwininfo", "-root", "-tree"],
-                                           text=True, stderr=subprocess.DEVNULL, timeout=3)
+                                           text=True, errors="replace", stderr=subprocess.DEVNULL, timeout=3)
             for match in re.finditer(r'(0x[0-9a-f]+) "Choose a private VOLPAROSSA routing grant(?: - [^"]+)?"', tree):
                 details = subprocess.run(["xwininfo", "-id", match[1]], capture_output=True,
                                          text=True, timeout=3)
                 if details.returncode == 0 and "Map State: IsViewable" in details.stdout:
                     return match[1], details.stdout
-        picker = wait_for(chooser, "file picker did not open")
+        try:
+            picker = wait_for(chooser, "file picker did not open", seconds=35)
+        except ValueError:
+            # Only after the physical grant action has failed, compare the ordinary
+            # Open File command in the same private session. Never use it to grant.
+            before = self.dialog_observation()
+            self.key("Escape")
+            self.press("Control_L", True)
+            self.key("o")
+            self.press("Control_L", False)
+            deadline = time.monotonic() + 15
+            while True:
+                after = self.dialog_observation()
+                if after["ordinary_open_title"] or time.monotonic() >= deadline:
+                    break
+                time.sleep(.25)
+            (work / "picker-diagnostic.json").write_text(json.dumps(
+                {"grant_action": before, "ordinary_open": after}))
+            self.key("Escape")
+            raise
         (work / f"ui-picker-open-{sequence}").touch(exist_ok=False)
         self.x.XSetInputFocus(self.display, int(picker[0], 16), 2, 0)
         self.x.XSync(self.display, 0)

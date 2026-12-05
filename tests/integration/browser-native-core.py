@@ -387,6 +387,14 @@ def inside(args, work, provision):
                 f"{tag}-{i}" for i in range(1, 8) for tag in (
                     "menu", "item", "command", "picker-open", "picker-closed", "dialog", "invalid", "prompt", "ordinary")
                 if (work / f"ui-{tag}-{i}").is_file()])
+        diagnostic = work / "picker-diagnostic.json"
+        if diagnostic.is_file():
+            observed = json.loads(diagnostic.read_bytes())
+            allowed = {"mapped_dialog", "native_browser_dialog", "portal_dialog", "grant_title", "ordinary_open_title"}
+            if (set(observed) == {"grant_action", "ordinary_open"} and
+                all(isinstance(row, dict) and set(row) == allowed and
+                    all(isinstance(value, bool) for value in row.values()) for row in observed.values())):
+                report["picker_diagnostic"] = observed
         startup["firefox_exit_before_cleanup"] = browser.poll() if browser is not None else None
         if client is not None:
             client.socket.close()
