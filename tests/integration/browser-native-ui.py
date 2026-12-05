@@ -86,7 +86,7 @@ class Display:
         self.press(name, True)
         self.press(name, False)
 
-    def select_file(self, path):
+    def select_file(self, path, work, sequence):
         if not re.fullmatch(r"/[A-Za-z0-9/_.-]{1,511}", str(path)):
             raise ValueError("unsupported fixture path")
         def chooser():
@@ -98,6 +98,7 @@ class Display:
                 if details.returncode == 0 and "Map State: IsViewable" in details.stdout:
                     return match[1], details.stdout
         picker = wait_for(chooser, "file picker did not open")
+        (work / f"ui-picker-open-{sequence}").touch(exist_ok=False)
         self.x.XSetInputFocus(self.display, int(picker[0], 16), 2, 0)
         self.x.XSync(self.display, 0)
         self.press("Control_L", True)
@@ -119,6 +120,7 @@ class Display:
         time.sleep(.3)
         self.point([x + width - 50, y + height - 22], 1)
         wait_for(lambda: not chooser(), "file picker did not close")
+        (work / f"ui-picker-closed-{sequence}").touch(exist_ok=False)
 
 
 RECT = """
@@ -147,6 +149,7 @@ const marker = async (name, value) => {
   await IOUtils.move(path + ".tmp", path, {noOverwrite:true});
 };
 const observePrompt = subject => {
+  if (menuCount > 0) marker("dialog-" + menuCount, true).catch(() => {});
   const bag = subject.arguments?.[0]?.QueryInterface(Ci.nsIPropertyBag2);
   if (!bag || bag.getPropertyAsAString("title") !== "Connect this tab?") return;
   const message = bag.getPropertyAsAString("text");
@@ -184,6 +187,19 @@ const capture = async event => {
   const y = (outer.y + bounds.y-inner.y + bounds.height/2)*win.devicePixelRatio;
   await marker((root ? "menu-" : "item-") + number, [x,y]);
 };
+const command = event => {
+  if (event.target.id === "volparossa-tab-route-connect") {
+    marker("command-" + menuCount, true).catch(() => {});
+  }
+};
+const status = doc.getElementById("volparossa-tab-route-status");
+const observer = new win.MutationObserver(() => {
+  if (status.getAttribute("data-l10n-id") === "volparossa-tab-route-invalid") {
+    marker("invalid-" + menuCount, true).catch(() => {});
+  }
+});
+observer.observe(status, {attributes:true, attributeFilter:["data-l10n-id"]});
+contextMenu.addEventListener("command", command, true);
 contextMenu.addEventListener("popupshown", capture);
 Services.obs.addObserver(observePrompt, "common-dialog-loaded");
 Controller.bind = function(browser, ...args) {
@@ -194,6 +210,8 @@ Controller.bind = function(browser, ...args) {
 };
 win.__volparossaTrialUI = { tabs, owners, finish() {
   Controller.bind = original;
+  observer.disconnect();
+  contextMenu.removeEventListener("command", command, true);
   contextMenu.removeEventListener("popupshown", capture);
   Services.obs.removeObserver(observePrompt, "common-dialog-loaded");
   delete win.__volparossaTrialUI;
@@ -231,7 +249,7 @@ def connect_tabs(client, paths, authorities, work):
     try:
         for sequence, (index, approve) in enumerate(((0, False), (0, True), (1, True)), start=1):
             menu(client, display, index, sequence, work)
-            display.select_file(paths[index])
+            display.select_file(paths[index], work, sequence)
             wait_for((Path(work) / ("ui-prompt-" + str(sequence))).is_file, "scoped confirmation missing")
             display.key("Return" if approve else "Escape")
             if approve:

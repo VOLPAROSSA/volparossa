@@ -384,7 +384,8 @@ def inside(args, work, provision):
             # Export only which reviewed, GUI-generated markers exist. Window
             # titles, grant contents and raw Marionette replies stay private.
             report["tab_controls_progress"] = dict(phase=tab_phase, markers=[
-                f"{tag}-{i}" for i in range(1, 8) for tag in ("menu", "item", "prompt", "ordinary")
+                f"{tag}-{i}" for i in range(1, 8) for tag in (
+                    "menu", "item", "command", "picker-open", "picker-closed", "dialog", "invalid", "prompt", "ordinary")
                 if (work / f"ui-{tag}-{i}").is_file()])
         startup["firefox_exit_before_cleanup"] = browser.poll() if browser is not None else None
         if client is not None:
