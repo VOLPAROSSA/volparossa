@@ -106,11 +106,24 @@ agent_jobs_peer_recovery_run() {
         --passphrase-file "$WORK/credential-relay3/identity-passphrase" \
         >"$WORK/agent-jobs-relay3-public.json" || fail PEER_RECOVERY_NEW_KEY_FAILED
     agent_jobs_peer_recovery_refusal || fail PEER_RECOVERY_PROFILE_REFUSAL_UNPROVEN
+    capture_product_logs
+    model_baseline=$(client_log_baseline_ms) || fail PEER_RECOVERY_BASELINE_MISSING
+    if agent_jobs_peer_recovery_cli compute peer workflow --plan "$jobs_source/follow-plan.json" \
+        --discover-peers --model-profile smollm2-360m-v1 --directory "$jobs_source/unavailable-model" --execute \
+        >"$WORK/agent-jobs-peer-recovery-other-model.out" 2>"$WORK/agent-jobs-peer-recovery-other-model.err"; then
+        fail PEER_RECOVERY_UNAVAILABLE_MODEL_ACCEPTED
+    fi
+    grep -Fq CONTENT_UNAVAILABLE "$WORK/agent-jobs-peer-recovery-other-model.err" || fail PEER_RECOVERY_MODEL_REFUSAL_MISSING
+    [ ! -e "$jobs_source/unavailable-model" ] || fail PEER_RECOVERY_MODEL_REFUSAL_ENROLLED
+    capture_product_logs
+    awk -v since="$model_baseline" '$1 > since && $3 == "event=COMPUTE_DISCOVERY_PROFILE_MISMATCH" { print; matched=1 }
+        END { exit !matched }' "$WORK/logs-client.txt" >"$WORK/agent-jobs-peer-recovery-other-model-mismatch.txt" \
+        || fail PEER_RECOVERY_MODEL_MISMATCH_MISSING
     agent_jobs_peer_recovery_phase_start initial
     # A single unchanged owner command discovers the initial two peers and later
     # a new third peer. No provider list or resume command is supplied after launch.
     agent_jobs_peer_recovery_cli compute peer workflow --batch-barrier --plan "$jobs_source/follow-plan.json" \
-        --discover-peers --replace-peers --directory "$jobs_source/follow" \
+        --discover-peers --model-profile smollm2-135m-v1 --replace-peers --directory "$jobs_source/follow" \
         --follow --follow-poll-seconds 30 --max-batches 1 --max-seconds 600 --execute \
         >"$WORK/agent-jobs-peer-recovery-output.jsonl" 2>"$WORK/agent-jobs-peer-recovery-result.err" &
     jobs_batch_pid=$!
