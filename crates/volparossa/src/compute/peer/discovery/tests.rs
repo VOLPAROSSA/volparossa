@@ -82,6 +82,20 @@ fn exact_compatible_available_group_is_required_before_enrollment() {
             "{field}"
         );
     }
+    let mut code_only: rpc::Capabilities =
+        serde_json::from_str(&found.providers[0].capabilities_json).unwrap();
+    code_only.code_proposal_v6 = true;
+    let generic = Options::default()
+        .query(query.publisher_keys.clone(), false, false, false)
+        .unwrap();
+    assert!(!generic.matches(&code_only));
+    assert!(
+        rpc::EligibilityQuery {
+            require_code_proposal_v6: true,
+            ..generic
+        }
+        .matches(&code_only)
+    );
     let mut changed = found.clone();
     changed.providers[1] = changed.providers[0].clone();
     assert!(checked_selection(&changed, &query, 2, 4).is_err());

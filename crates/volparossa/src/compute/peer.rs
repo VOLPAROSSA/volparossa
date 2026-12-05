@@ -8,6 +8,7 @@ mod executors;
 mod follow;
 mod policy_assessment;
 mod readiness;
+mod repository_decision;
 mod resume;
 mod task;
 mod transcript;
@@ -54,6 +55,10 @@ pub(crate) enum Command {
     Task(Box<task::Options>),
     /// Tokenize one explicitly public document and execute all its excerpts on selected peers.
     Document(Box<document::Options>),
+    /// Verify a bounded public ref decision under externally pinned governance without updating Git.
+    VerifyRepositoryDecision(Box<repository_decision::Options>),
+    /// Verify the selected quorum and a separate authorized builder's signed checks and artifact.
+    VerifyRepositoryBuild(Box<repository_decision::build::Options>),
     /// Two selected peers assess one public publication and cross-review a local concept verdict.
     PolicyAssess(Box<policy_assessment::Options>),
     /// Package complete public assessments with their original provider-signed Poll replies.
@@ -283,6 +288,8 @@ pub(crate) async fn run(command: Command, socket: &Path) -> Result<()> {
         Command::Workflow(args) => return workflow::run(&args, socket).await,
         Command::Task(args) => return task::run(&args, socket).await,
         Command::Document(args) => return document::run(&args, socket).await,
+        Command::VerifyRepositoryDecision(args) => repository_decision::verify(&args)?,
+        Command::VerifyRepositoryBuild(args) => repository_decision::build::verify(&args)?,
         Command::PolicyAssess(args) => return policy_assessment::run(&args, socket).await,
         Command::PolicyPack(args) => return policy_assessment::transfer::pack(&args),
         Command::PolicyFetch(args) => {
@@ -393,11 +400,11 @@ async fn poll_or_cancel(socket: &Path, args: &Handle, cancel: bool) -> Result<se
     )?)?)
 }
 
-fn supports_source(
+fn check_source_support(
     source: &volparossa_content::provider::compute::dataset::VerifiedPublicDataset,
     caps: &rpc::Capabilities,
-) -> bool {
-    if source.is_code_proposal() {
+) -> Result<()> {
+    let supported = if source.is_code_proposal() {
         caps.code_proposal_v6
             && source.code_model_profile() == super::broker::profile_for_model(&caps.model).ok()
     } else if caps.code_proposal_v6 {
@@ -405,10 +412,16 @@ fn supports_source(
     } else if source.is_principle() {
         caps.principle_inference_v4
     } else if source.is_derived() {
+        ensure!(
+            source.required_model_profile() == Some(super::broker::profile_for_model(&caps.model)?),
+            "compute_derived_model_profile"
+        );
         caps.derived_inference_v3
     } else {
         !source.is_document() || caps.document_inference_v2
-    }
+    };
+    ensure!(supported, "compute_peer_document_not_supported");
+    Ok(())
 }
 
 fn binding(
@@ -423,10 +436,7 @@ fn binding(
         task.is_none() || caps.task_derivation_v1,
         "compute_peer_task_not_supported"
     );
-    ensure!(
-        supports_source(source, caps),
-        "compute_peer_document_not_supported"
-    );
+    check_source_support(source, caps)?;
     if let Some(task) = &task {
         task.question()?;
     }

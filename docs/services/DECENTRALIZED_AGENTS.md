@@ -867,6 +867,16 @@ different trusted adapter publisher keys. Each original bundle and its dataset a
 through the existing protected/cache path and verified independently; cache absence does not
 select a different source. Three keys do not prove three independent or honest parties.
 
+Use aggregate plan version 2 to require the pinned validation dataset to be signed by
+a key distinct from the training-data publisher and every adapter contributor. The same
+check applies when resuming an enrolled combination or reopening an approved result.
+Version 1 retains its original manifest-separation requirement. An owner that requires
+version-two evidence before publishing can pass `--require-validation-publisher KEY` to
+`compute publish-aggregate`; it checks the original signatures, cohort, comparison and
+validator identity before signing. Publication retries retain the original expectation.
+Different keys establish distinct signing roles. The aggregator still measures both models
+locally, and the source publisher's independence from other people or organizations is unknown.
+
 The fixed 135M worker combines **effective LoRA weight deltas**, not the A/B factors directly:
 per module it takes the coordinate-wise median of three `2 × B × A` deltas in FP64, projects
 the result to rank four with SVD, and saves finite FP32 factors. It records original input
@@ -1107,6 +1117,12 @@ owner-enabled continuation candidate are described below.
 
 ### Automatic executor selection
 
+An owner can add `--model-profile smollm2-135m-v1` to `compute peer workflow
+--discover-peers` to select a base model for public work. Every signed source
+must permit that profile. Enrollment pins the full model and adapter fingerprint
+shared by the chosen peers, including for replacement. If no compatible cohort
+is available, discovery ends before it creates a workflow directory.
+
 For a new `compute peer workflow`, `task` or `document`, use `--discover-peers` instead of
 explicit `--provider-key` arguments. Source publishers and public-input authorization remain
 explicit. Discovery exchanges only publisher eligibility and required model/profile metadata,
@@ -1119,10 +1135,20 @@ distinct peers with the same exact model fingerprint. `--model-fingerprint` opti
 a particular model; `--max-peers 2..4` limits this job's enrolled pool, not the size of the network.
 Without an explicit model pin this is compatibility selection, not a claim to choose the smartest
 model or fastest workers. Generic content providers without an eligible broker are not executors.
+For a newly discovered workflow, the coordinator uses each verified package's inference
+contract. Grounded and parent-only synthesis require the signed base profile. A principle
+assessment requires a broker offering structured principle inference. An exclusively
+code-proposal broker can serve only compatible code packages. A pool must serve the
+whole plan, so incompatible signed model profiles fail before enrollment.
 Temporary busy/unavailable observations are retried every two seconds within one 150-second
 window, including initial route setup and probes; retries do not renew that deadline. Policy
 and protocol failures stop selection. Fixed diagnostic categories retain no task or publisher
 body and do not turn an unsuccessful query into proof of available workers.
+
+When an owner supplies explicit peer keys for a synthesis task, the requester also
+checks the peer's full base model identity against the signed v3 or v5 package.
+A mismatched model is refused before a fresh job handle or submission. Ready-queue
+dispatch and replacement use the same check.
 
 The original peer keys and model fingerprint are saved before any task submission. Fresh
 pre-submit capabilities and retained job bindings must match that fingerprint. Discovery observes
@@ -1992,6 +2018,13 @@ All authorities are explicitly selected rather than adopted from package bytes. 
 fixed-field public data, not an executable model, arbitrary file archive or trust-anchor update.
 Omitting `--execute` previews either command without filesystem or network work. Neither command
 starts a model, trains on these judgments or activates a policy.
+
+After a successful fetch, repeat the same publisher, name, manifest, requester, source,
+ordered provider and output selections with `--verify-retained --execute` and omit the
+cache arguments. This verifies the recipient's retained signed wrapper and bundled bytes,
+replays the original four transcripts, and compares the decision with the saved result.
+It requires no running agent or workers. The original authority expires at the same time.
+A missing or altered result, mismatched pins or an expired wrapper stops verification.
 
 Portable verification establishes **which keys signed which exact statements**. Provider-signed
 timestamps are not an independently trusted clock, and the provider's report is still its claim

@@ -88,17 +88,28 @@ agent_adapter_aggregation_prepare() {
             || fail AGGREGATION_RECEIVER_RUNTIME_FAILED
     done
     agent_adapter_aggregation_python setup "$WORK" "$expected_commit" || fail AGGREGATION_PUBLIC_SOURCE_SETUP_FAILED
-    for aa_source in dataset validation; do
-        aa_name=disposable-aggregate-data
-        [ "$aa_source" != validation ] || aa_name=disposable-aggregate-validation
-        agent_jobs_cli relay5 content publish --input "$aa_r5/$aa_source.json" --name "$aa_name" --revision 1 \
-            --content-type application/vnd.volparossa.agent-dataset.v1+json \
-            --identity "$WORK/state-relay5/identity.key" --passphrase-file "$WORK/credential-relay5/identity-passphrase" \
-            --cache "$aa_r5/$aa_source-cache" --manifest "$aa_r5/$aa_source.pb" --lifetime-seconds 7200 --contribute \
-            >"$WORK/agent-adapter-aggregation-$aa_source-publish.json" \
-            2>"$WORK/agent-adapter-aggregation-$aa_source-publish.err" || fail AGGREGATION_SOURCE_PUBLICATION_FAILED
-    done
+    agent_jobs_cli relay5 content publish --input "$aa_r5/dataset.json" --name disposable-aggregate-data --revision 1 \
+        --content-type application/vnd.volparossa.agent-dataset.v1+json \
+        --identity "$WORK/state-relay5/identity.key" --passphrase-file "$WORK/credential-relay5/identity-passphrase" \
+        --cache "$aa_r5/dataset-cache" --manifest "$aa_r5/dataset.pb" --lifetime-seconds 7200 --contribute \
+        >"$WORK/agent-adapter-aggregation-dataset-publish.json" || fail AGGREGATION_SOURCE_PUBLICATION_FAILED
+    agent_jobs_cli client content publish --input "$aa_client/validation.json" --name disposable-aggregate-validation --revision 1 \
+        --content-type application/vnd.volparossa.agent-dataset.v1+json \
+        --identity "$aa_client/identity.key" --passphrase-file "$aa_client/passphrase" \
+        --cache "$aa_client/validation-cache" --manifest "$aa_client/validation.pb" --lifetime-seconds 7200 \
+        >"$WORK/agent-adapter-aggregation-validation-publish.json" || fail AGGREGATION_VALIDATION_SIGNING_FAILED
     agent_adapter_aggregation_python enroll "$WORK" || fail AGGREGATION_ENROLLMENT_FAILED
+    agent_jobs_cli relay5 content contribute --manifest "$aa_r5/validation.pb" --cache "$aa_r5/validation-cache" \
+        --publisher-key "$jobs_publisher" >"$WORK/agent-adapter-aggregation-validation-contribute.json" \
+        || fail AGGREGATION_VALIDATION_CUSTODY_FAILED
+    if agent_jobs_cli relay4 compute aggregate-adapters --plan "$aa_r4/plan.json" --directory "$aa_r4/refused" \
+        --runtime-root "$aa_r4/runtime" --model-root "$jobs_root/provision/model" --cache "$aa_r4/source-cache" \
+        --validation-source "$aa_r4/conflicting-validator.json" --execute \
+        >"$WORK/agent-adapter-aggregation-conflict.json" 2>"$WORK/agent-adapter-aggregation-conflict.err"; then
+        fail AGGREGATION_CONFLICT_ACCEPTED
+    fi
+    [ ! -e "$aa_r4/refused" ] && grep -Fq aggregate_validation_signer_is_contributor \
+        "$WORK/agent-adapter-aggregation-conflict.err" || fail AGGREGATION_CONFLICT_UNCONFIRMED
     aa_steps=8
     for aa_training_node in relay3 relay4 relay5; do
         aa_training_root=$WORK/state-$aa_training_node/compute
@@ -154,7 +165,16 @@ agent_adapter_aggregation_run() {
     agent_adapter_aggregation_network_finish
     jq -e '.approved == true' "$aa_r4/aggregate/result.json" >/dev/null || fail AGGREGATION_ACTUAL_GATE_REJECTED
     PHASE=agent-adapter-aggregation-publish
-    agent_jobs_cli relay4 compute publish-aggregate --directory "$aa_r4/aggregate" \
+    if agent_jobs_cli relay4 compute publish-aggregate --directory "$aa_r4/aggregate" \
+        --require-validation-publisher "$jobs_key_b" --publish-name disposable-approved-aggregate \
+        --publication-key "$jobs_key_a" --revision 1 --identity "$WORK/state-relay4/identity.key" \
+        --passphrase-file "$WORK/credential-relay4/identity-passphrase" --publish-cache "$aa_r4/publish-cache" --execute \
+        >"$WORK/agent-adapter-aggregation-wrong-validator.json" 2>"$WORK/agent-adapter-aggregation-wrong-validator.err"; then
+        fail AGGREGATION_WRONG_VALIDATOR_ACCEPTED
+    fi
+    grep -Fq aggregate_publication_independent_validator_required "$WORK/agent-adapter-aggregation-wrong-validator.err" \
+        || fail AGGREGATION_WRONG_VALIDATOR_UNCONFIRMED
+    agent_jobs_cli relay4 compute publish-aggregate --require-validation-publisher "$jobs_publisher" --directory "$aa_r4/aggregate" \
         --publish-name disposable-approved-aggregate --publication-key "$jobs_key_a" --revision 1 \
         --identity "$WORK/state-relay4/identity.key" --passphrase-file "$WORK/credential-relay4/identity-passphrase" \
         --publish-cache "$aa_r4/publish-cache" --execute \

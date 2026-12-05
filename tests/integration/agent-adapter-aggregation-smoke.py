@@ -65,18 +65,21 @@ def owned_json(path, value):
 
 def setup(work, revision):
     dataset = ART["dataset"](revision, TRAIN["public_source"](work / "bin"))
-    validation = copy.deepcopy(dataset)
-    validation["train"] = []
-    validation["heldout"] = [dict(question="Does each permitted parallel route contain one intermediary relay?",
-        answer="Exactly one distinct relay.", context=dataset["train"][0]["context"])]
-    validation["inference"] = [dict(question="Which node count is permitted per parallel route?",
-        context=dataset["train"][0]["context"])]
+    # A separate passage of the pinned GPL repository text, outside the two training contexts.
+    validation_context = "A protected single-path QUIC MASQUE association through one relay; destination pinned."
+    require(validation_context in TRAIN["public_source"](work / "bin"), "validation passage changed")
+    validation = dict(version=1, visibility="public", license="GPL-3.0-only", source_revision=revision,
+        train=[], heldout=[dict(question="How many relays carry a general UDP association?",
+            answer="Exactly one distinct relay.", context=validation_context)],
+        inference=[dict(question="Where is the destination bound for general UDP?", context=validation_context)])
     keys = {node: read(work / f"agent-jobs-{node}-public.json")["identity_public_key_hex"] for node in NODES}
     require(len(set(keys.values())) == 3, "three original signing identities required")
-    write(record(work, "layout"), dict(publishers=list(NODES), keys=keys, supplier="relay5", aggregator="relay4", receiver="client"))
+    validator = read(work / "agent-jobs-publish.json")["publisher_key_hex"]
+    require(validator not in keys.values(), "validation signer is a contributor")
+    write(record(work, "layout"), dict(publishers=list(NODES), keys=keys, validation_publisher=validator, supplier="relay5", aggregator="relay4", receiver="client"))
     for node in NODES:
         owned_json(private(work, node) / "dataset.json", dataset)
-    owned_json(private(work, "relay5") / "validation.json", validation)
+    owned_json(private(work, "client") / "validation.json", validation)
     owned_json(private(work, "relay4") / "enrollment.json", dict(kind="public-empty-aggregation-cache-enrollment", version=1))
 
 
@@ -86,14 +89,22 @@ def enroll(work):
     dataset_manifest = (source / "dataset.pb").read_bytes()
     for node in ("relay3", "relay4"):
         owned_bytes(private(work, node) / "dataset.pb", dataset_manifest, private(work, node).stat())
-    plan = dict(version=1, dataset=dict(publisher_key=keys["relay5"], name="disposable-aggregate-data", revision=1,
+    validator = private(work, "client")
+    validator_key = read(record(work, "layout"))["validation_publisher"]
+    # Only the closed public validation cache and signed manifest go to the supplier.
+    S["relocate_cache"](validator / "validation-cache", source / "validation-cache")
+    owned_bytes(source / "validation.pb", (validator / "validation.pb").read_bytes(), source.stat())
+    plan = dict(version=2, dataset=dict(publisher_key=keys["relay5"], name="disposable-aggregate-data", revision=1,
         manifest_id=digest(dataset_manifest)["sha256"]), adapters=[dict(publisher_key=keys[node],
         name=f"disposable-aggregate-{node}", min_revision=1) for node in NODES])
     owned_json(private(work, "relay4") / "plan.json", plan)
-    owned_json(private(work, "relay4") / "validation-source.json", dict(publisher_key=keys["relay5"],
+    owned_json(private(work, "relay4") / "validation-source.json", dict(publisher_key=validator_key,
         name="disposable-aggregate-validation", min_revision=1, manifest_id=file_hash(source / "validation.pb", 65536)["sha256"]))
+    conflict = read(private(work, "relay4") / "validation-source.json")
+    conflict["publisher_key"] = keys["relay3"]
+    owned_json(private(work, "relay4") / "conflicting-validator.json", conflict)
     write(record(work, "sources"), dict(dataset=(source / "dataset.json").read_bytes().hex(),
-        dataset_manifest=dataset_manifest.hex(), validation=(source / "validation.json").read_bytes().hex(),
+        dataset_manifest=dataset_manifest.hex(), validation=(validator / "validation.json").read_bytes().hex(),
         validation_manifest=(source / "validation.pb").read_bytes().hex(), plan=plan,
         model_before=file_hash(model(work, "relay4") / "model.safetensors", 300 * 1024 * 1024)))
 
@@ -334,7 +345,12 @@ def check_aggregate_core(value, revision, cached_validation=False):
     dataset, dataset_signed = (bytes.fromhex(sources[k]) for k in ("dataset", "dataset_manifest"))
     validation, validation_signed = (bytes.fromhex(sources[k]) for k in ("validation", "validation_manifest"))
     source_expiry = R["signed_content"](dataset_signed, dataset, keys["relay5"], "disposable-aggregate-data", R["DATASET_TYPE"])
-    validation_expiry = R["signed_content"](validation_signed, validation, keys["relay5"], "disposable-aggregate-validation", R["DATASET_TYPE"])
+    validator = value["layout"]["validation_publisher"]
+    require(validator not in keys.values() and sources["plan"]["version"] == 2, "independent validation policy missing")
+    validation_contexts = {row["context"] for row in json.loads(validation)["heldout"]}
+    training_contexts = {row["context"] for row in json.loads(dataset)["train"]}
+    require(validation_contexts.isdisjoint(training_contexts), "held-out passage used in candidate training")
+    validation_expiry = R["signed_content"](validation_signed, validation, validator, "disposable-aggregate-validation", R["DATASET_TYPE"])
     require(json.loads(validation)["train"] == [] and dataset != validation, "validation must be independently pinned held-out source")
     original_expiry = check_three_trainings(value["originals"], dataset, dataset_signed, keys, revision)
     files = R["raw_files"](value["aggregate-files"])
@@ -433,7 +449,7 @@ def check_evidence(value, revision):
             and observations["inference-inference"]["adapter_files"] == result["candidate_files"], "actual worker adapter mounts differ")
     for label, phase in (("uptake", "uptake"), ("receiver", "reserve-fetch")):
         R["check_network_path"](value["network"][label], phase, peers)
-    require(sources["model_before"] == value["model-after"] and value["process-cleanup"]["all_recorded_processes_ended"] is True
+    require(value["sources"]["model_before"] == value["model-after"] and value["process-cleanup"]["all_recorded_processes_ended"] is True
             and value["process-cleanup"]["checked_before_private_store_removal"] is True and all(value["cleanup"].values()),
             "model preservation or owned cleanup incomplete")
 

@@ -293,7 +293,7 @@ impl EligibilityQuery {
             && (!self.require_document_inference_v2 || capabilities.document_inference_v2)
             && (!self.require_derived_inference_v3 || capabilities.derived_inference_v3)
             && (!self.require_principle_inference_v4 || capabilities.principle_inference_v4)
-            && (!self.require_code_proposal_v6 || capabilities.code_proposal_v6)
+            && self.require_code_proposal_v6 == capabilities.code_proposal_v6
     }
 }
 

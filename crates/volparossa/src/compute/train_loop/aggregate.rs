@@ -98,7 +98,7 @@ struct Plan {
 
 impl Plan {
     fn validate(&self) -> Result<DatasetSource> {
-        ensure!(self.version == 1, "aggregate_plan_version");
+        ensure!(matches!(self.version, 1 | 2), "aggregate_plan_version");
         let source = Source {
             publisher_key: self.dataset.publisher_key.clone(),
             name: self.dataset.name.clone(),
@@ -130,6 +130,30 @@ impl Plan {
             revision: self.dataset.revision,
             manifest_id: source.manifest()?.context("aggregate_exact_dataset")?,
         })
+    }
+    /// Version two additionally reserves the validation channel for a distinct signer.
+    fn validation_publisher(
+        &self,
+        source: &DatasetSource,
+        validation: &Source,
+    ) -> Result<Option<String>> {
+        ensure!(
+            validation.manifest()? != Some(source.manifest_id),
+            "aggregate_training_validation_same_manifest"
+        );
+        if self.version == 1 {
+            return Ok(None);
+        }
+        let publisher = hex::encode(validation.key()?.as_bytes());
+        ensure!(
+            publisher != self.dataset.publisher_key
+                && self
+                    .adapters
+                    .iter()
+                    .all(|channel| channel.publisher_key != publisher),
+            "aggregate_validation_signer_is_contributor"
+        );
+        Ok(Some(publisher))
     }
 }
 
@@ -192,10 +216,7 @@ fn enrollment(args: &Options) -> Result<(Plan, DatasetSource, Source, Value)> {
     let validation =
         super::validation::selection(&comparison_options(args, args.validation_source.clone()))?
             .context("aggregate_pinned_validation_required")?;
-    ensure!(
-        validation.manifest()? != Some(source.manifest_id),
-        "aggregate_training_validation_same_manifest"
-    );
+    plan.validation_publisher(&source, &validation)?;
     let preview = preview(args, &plan, &validation);
     Ok((plan, source, validation, preview))
 }
@@ -230,10 +251,8 @@ impl LoopSelection {
                 && self.validation_source.min_revision != Some(0),
             "aggregate_pinned_validation_required"
         );
-        ensure!(
-            self.validation_source.manifest()? != Some(source.manifest_id),
-            "aggregate_training_validation_same_manifest"
-        );
+        self.plan
+            .validation_publisher(&source, &self.validation_source)?;
         Ok(source)
     }
 }
@@ -650,6 +669,7 @@ fn reopen_original(
             && validation.manifest()? != Some(source.manifest_id),
         "aggregate_original_validation_selection"
     );
+    let independent_publisher = plan.validation_publisher(&source, &validation)?;
     let dataset = read_file(&root.join("dataset.json"), 1024 * 1024)?;
     let validation_data = read_file(&root.join("validation-input/dataset.json"), 1024 * 1024)?;
     let validation_signed = read_file(&root.join("validation-input/dataset.manifest"), 64 * 1024)?;
@@ -814,16 +834,20 @@ fn reopen_original(
             "sha256":digest(&bundle),"dataset_manifest_id":hex::encode(source.manifest_id),"expires_not_after":expires}),
         "aggregate_original_approved_bundle"
     );
-    Ok(Approved {
-        bundle,
-        expires,
-        identity: json!({"kind":"approved_three_publisher_adapter_aggregation",
+    let mut identity = json!({"kind":"approved_three_publisher_adapter_aggregation",
         "result_sha256":digest(&read_file(&root.join("result.json"),512*1024)?),
         "cohort_sha256":digest(&read_file(&root.join("cohort.json"),512*1024)?),
         "comparison_sha256":digest(&read_file(&candidate.join("comparison/decision.json"),512*1024)?),
         "aggregate_report_sha256":digest(&read_file(&root.join("aggregate-report.json"),512*1024)?),
         "dataset_manifest_id":hex::encode(source.manifest_id),"adapter_files":files,
-        "expires_not_after":expires,"optimizer_steps":0,"remote_training_attestation":false}),
+        "expires_not_after":expires,"optimizer_steps":0,"remote_training_attestation":false});
+    if let Some(key) = independent_publisher {
+        identity["independent_validation_publisher"] = key.into();
+    }
+    Ok(Approved {
+        bundle,
+        expires,
+        identity,
     })
 }
 
@@ -1343,6 +1367,43 @@ mod tests {
         selected.validation_source.manifest_id = Some("b".repeat(64));
         selected.validation_source.min_revision = Some(0);
         assert!(selected.validate().is_err());
+    }
+
+    #[test]
+    fn separate_validation_signer_is_required_by_frozen_version_two_plan() {
+        let mut selected = LoopSelection {
+            version: 1,
+            plan: plan(),
+            validation_source: Source {
+                publisher_key: hex::encode(
+                    SigningKey::from_bytes(&[5; 32]).verifying_key().as_bytes(),
+                ),
+                name: "heldout".into(),
+                min_revision: Some(1),
+                manifest_id: Some("b".repeat(64)),
+            },
+        };
+        selected.plan.version = 2;
+        assert!(selected.validate().is_ok());
+        let keys: Vec<_> = std::iter::once(&selected.plan.dataset.publisher_key)
+            .chain(
+                selected
+                    .plan
+                    .adapters
+                    .iter()
+                    .map(|channel| &channel.publisher_key),
+            )
+            .cloned()
+            .collect();
+        for key in keys {
+            selected.validation_source.publisher_key = key;
+            assert_eq!(
+                selected.validate().err().unwrap().to_string(),
+                "aggregate_validation_signer_is_contributor"
+            );
+        }
+        selected.plan.version = 1;
+        assert!(selected.validate().is_ok());
     }
 
     #[test]
