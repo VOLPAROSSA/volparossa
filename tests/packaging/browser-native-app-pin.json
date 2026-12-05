@@ -1,0 +1,23 @@
+[
+  {
+    "repository": "VOLPAROSSA/volparossa-browser",
+    "workflow": ".github/workflows/desktop-candidate.yml",
+    "revision": "55009f1d23892ad9be71f4d6ddd5a19f7aabb43f",
+    "run": 47538117340,
+    "attempt": 1,
+    "artifact": 15944600384,
+    "name": "volparossa-browser-debian13-amd64-55009f1d23892ad9be71f4d6ddd5a19f7aabb43f",
+    "bytes": 96794771,
+    "sha256": "68dffcb0de2e991bca4385b3d3b5e244ac599069f5ad3104b2d5636ff4e99f31",
+    "files": {
+      "volparossa-browser_0.1.0-2_amd64.deb": {
+        "bytes": 96773028,
+        "sha256": "e213b016e3d21b6b17919173967c4023cba65e0ac36be6fbc9a7dcde8d62db96",
+        "output": "app.deb"
+      },
+      "SHA256SUMS": {
+        "bytes": 103
+      }
+    }
+  }
+]

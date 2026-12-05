@@ -2787,6 +2787,10 @@ sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install \
 if [ "$scenario" = browser-network ] && [ -n "$browser_source_manifest" ]; then
     sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends xvfb xauth x11-utils libxtst6
 fi
+if [ "$scenario" = browser-network ] && [ -f tests/packaging/browser-installer-pin.json ]; then
+    sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+        bubblewrap xvfb xauth x11-utils libxtst6 fonts-dejavu-core
+fi
 if [ "$scenario" = agent-cooperative-mail ]; then
     sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
         xvfb x11-utils x11-xkb-utils libxtst6 libdbus-glib-1-2 libnss3 fonts-dejavu-core

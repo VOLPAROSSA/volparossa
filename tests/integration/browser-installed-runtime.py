@@ -15,6 +15,7 @@ ROOT = Path("/home/vpci/browser-network-runtime")
 APP = Path("/usr/bin/volparossa-browser")
 LIB = Path("/usr/lib/volparossa-browser")
 VERSION = "161.0.1"
+FIREFOX_SOURCE_STAMP = "7a5e357cc05ed44e67d9b67ab2b68a53af1df835"
 TOOLS = ("smoke_browser_startup", "smoke_compute_model", "smoke_network",
          "smoke_network_core", "smoke_privacy", "stage_firefox")
 
@@ -33,6 +34,7 @@ def installed_files():
     ini = configparser.ConfigParser(interpolation=None)
     require(ini.read(LIB / "application.ini"))
     require(ini["App"]["Name"] == "VolparossaBrowser" and ini["App"]["Version"] == VERSION)
+    require(ini["App"]["SourceStamp"] == FIREFOX_SOURCE_STAMP)
     exe = APP.resolve(strict=True)
     require(exe == LIB / "volparossa-browser" and os.access(exe, os.X_OK))
     paths = [exe, LIB / "libxul.so", LIB / "application.ini", LIB / "omni.ja", LIB / "browser/omni.ja"]

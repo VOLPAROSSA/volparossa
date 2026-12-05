@@ -65,7 +65,7 @@ def validate_browser(evidence):
         require(provision["version"] == 3 and provision["installer_sha256"] == archive["sha256"]
                 and provision["browser_revision"] == app["revision"] and provision["runtime_version"] == "161.0.1"
                 and provision["javascript_overlay"] is None and provision["installed"]["source_stamp"] == provision["runtime_source_stamp"]
-                and re.fullmatch(r"[a-f0-9]{40}", provision["runtime_source_stamp"])
+                and provision["runtime_source_stamp"] == "7a5e357cc05ed44e67d9b67ab2b68a53af1df835"
                 and re.fullmatch(r"[0-9]{14}", provision["installed"]["build_id"]))
     else:
         pins = NATIVE["checked_pins"](provision["browser_revision"])
