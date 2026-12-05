@@ -22,6 +22,14 @@ def wait_for(check, description, seconds=12):
     raise ValueError("native tab UI: " + description)
 
 
+def window_tree():
+    # The KVM harness uses the C locale. GTK appends the branded Unicode window
+    # title to the chooser title, so Xlib must decode its UTF8_STRING property.
+    return subprocess.check_output(["xwininfo", "-root", "-tree"],
+                                   env={**os.environ, "LC_ALL": "C.UTF-8"},
+                                   encoding="utf-8", stderr=subprocess.DEVNULL, timeout=3)
+
+
 class Display:
     def __init__(self):
         if not re.fullmatch(r":[0-9]+(?:\.0)?", os.environ.get("DISPLAY", "")):
@@ -45,7 +53,7 @@ class Display:
             event.argtypes = [ct.c_void_p, ct.c_uint, ct.c_int, ct.c_ulong]
 
     def focus_browser(self, process_id):
-        windows = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True, timeout=3)
+        windows = window_tree()
         # Unbranded Gecko builds append their update channel to WM_CLASS.
         # Select the browser window belonging to the connected parent process.
         candidates = re.findall(r'^\s*(0x[0-9a-f]+) [^\n]*: \("Navigator" "[^"\n]+"\)',
@@ -87,8 +95,7 @@ class Display:
         self.press(name, False)
 
     def dialog_observation(self):
-        tree = subprocess.check_output(["xwininfo", "-root", "-tree"], text=True,
-                                       errors="replace", timeout=3)
+        tree = window_tree()
         seen = {"mapped_dialog": False, "native_browser_dialog": False,
                 "portal_dialog": False, "grant_title": False, "ordinary_open_title": False}
         for window, title, wm_class in re.findall(
@@ -112,8 +119,7 @@ class Display:
         if not re.fullmatch(r"/[A-Za-z0-9/_.-]{1,511}", str(path)):
             raise ValueError("unsupported fixture path")
         def chooser():
-            tree = subprocess.check_output(["xwininfo", "-root", "-tree"],
-                                           text=True, errors="replace", stderr=subprocess.DEVNULL, timeout=3)
+            tree = window_tree()
             for match in re.finditer(r'(0x[0-9a-f]+) "Choose a private VOLPAROSSA routing grant(?: - [^"]+)?"', tree):
                 details = subprocess.run(["xwininfo", "-id", match[1]], capture_output=True,
                                          text=True, timeout=3)
