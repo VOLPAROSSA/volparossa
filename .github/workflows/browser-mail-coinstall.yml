@@ -1,0 +1,83 @@
+name: Browser and Mail shared Core installation
+on:
+  workflow_dispatch:
+  push:
+    branches: [trial/browser-mail-shared-core-20261205]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        order: [baseline]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: VOLPAROSSA/volparossa-mail
+          ref: 74be5c04138ce3866c39a20c21cf1c4eabf686b6
+          path: build/mail-qa
+          persist-credentials: false
+          sparse-checkout: |
+            tests
+            scripts
+      - name: Verify the immutable public Mail archive and pinned producer inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORDER: ${{ matrix.order }}
+        run: |
+          set -euo pipefail
+          proof=$RUNNER_TEMP/proof
+          mkdir -p "$proof"
+          stage=tests/packaging
+          inputs=$RUNNER_TEMP/inputs
+          if [[ $ORDER == baseline ]]; then
+            mkdir "$inputs"
+          else
+            python3 -B "$stage/original-actions-artifacts.py" "$stage/browser-shared-core-pin.json" "$inputs"
+          fi
+          if [[ $ORDER == *-first ]]; then
+            python3 -B "$stage/original-actions-artifacts.py" "$stage/browser-installer-pin.json" "$RUNNER_TEMP/browser"
+            cp "$RUNNER_TEMP/browser/browser.tar.gz" "$inputs/"
+          fi
+          mail=VOLPAROSSA/volparossa-mail
+          name=volparossa-mail-debian13-amd64.tar.gz
+          gh release download v0.1.8-7 -R "$mail" -p "$name" -D "$inputs"
+          gh release verify-asset v0.1.8-7 "$inputs/$name" -R "$mail"
+          echo "c364b20d6e8eb4b208d2f57b06a999a2a2b961d9b693d5227f531627e6e496c4  $inputs/$name" | sha256sum --strict -c
+          mv "$inputs/$name" "$inputs/mail.tar.gz"
+          sha256sum "$inputs"/* >"$proof/inputs.sha256"
+          python3 -B "$stage/original-actions-artifacts.py" build/mail-qa/tests/standalone-mail-stalwart-pin.json "$RUNNER_TEMP/stalwart-input"
+          tar -xOzf "$RUNNER_TEMP/stalwart-input/stalwart-runtime.tar.gz" bin/stalwart >"$RUNNER_TEMP/stalwart"
+          echo "92b0f16123cf08e603fd677bbff5fe15708585c764cbbab4a9bea6e7ec12bb24  $RUNNER_TEMP/stalwart" | sha256sum --strict -c
+          chmod 0555 "$RUNNER_TEMP/stalwart"
+      - name: Install as the desktop owner and exercise the packaged Thunderbird
+        env:
+          ORDER: ${{ matrix.order }}
+        run: |
+          set -euo pipefail
+          image="volparossa-coinstall-$ORDER"
+          stage=tests/packaging
+          proof=$RUNNER_TEMP/proof
+          cp "$stage/browser-mail-coinstall.sh" "$RUNNER_TEMP/inputs/"
+          docker build --progress plain --tag "$image" --build-arg "INSTALL_ORDER=$ORDER" \
+            -f "$stage/browser-mail-coinstall.Dockerfile" "$RUNNER_TEMP/inputs" 2>&1 | tee "$proof/install.log"
+          trap 'docker image rm "$image"' EXIT
+          bash "$stage/browser-mail-roundtrip.sh" "$image" "$PWD/build/mail-qa" "$RUNNER_TEMP/stalwart" "$proof"
+          docker image rm "$image"
+          trap - EXIT
+          if docker image inspect "$image" >/dev/null 2>&1; then exit 1; fi
+          printf 'removed\n' >"$proof/image-cleanup.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: shared-core-${{ matrix.order }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: error
+          retention-days: 7
