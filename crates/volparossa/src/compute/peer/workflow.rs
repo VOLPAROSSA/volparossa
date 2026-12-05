@@ -727,7 +727,9 @@ fn failure_code(error: &anyhow::Error) -> &'static str {
         "compute_distribute_capability_probe_timeout" => "capability_timeout",
         "compute_distribute_peer_busy" => "peer_busy",
         "compute_distribute_cancelled_before_submit" => "owner_cancelled_before_submit",
-        "compute_distribute_incompatible_models" | "compute_peer_profile" => "incompatible_model",
+        "compute_distribute_incompatible_models"
+        | "compute_peer_profile"
+        | "compute_derived_model_profile" => "incompatible_model",
         "compute_peer_document_not_supported" | "compute_peer_task_not_supported" => {
             "unsupported_profile"
         }

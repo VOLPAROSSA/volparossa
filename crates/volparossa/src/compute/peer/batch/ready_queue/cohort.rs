@@ -260,10 +260,7 @@ fn initialize(
                 caps.model_fingerprint == *expected,
                 "compute_distribute_incompatible_models"
             );
-            ensure!(
-                supports_source(&source, caps),
-                "compute_peer_document_not_supported"
-            );
+            check_source_support(&source, caps)?;
             ensure!(
                 args.task.is_none() || caps.task_derivation_v1,
                 "compute_peer_task_not_supported"

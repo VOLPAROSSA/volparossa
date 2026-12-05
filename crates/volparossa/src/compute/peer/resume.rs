@@ -361,7 +361,7 @@ pub(super) fn load_handles(
                 && handle.binding.dataset_sha256
                     == sha(derive(source, rows, handle.binding.task.as_ref())?.as_bytes())
                 && (handle.binding.task.is_none() || handle.capabilities.task_derivation_v1)
-                && supports_source(source, &handle.capabilities)
+                && check_source_support(source, &handle.capabilities).is_ok()
                 && handle.binding.expires_unix_seconds <= source.expires()
                 && handle.binding.model_fingerprint == handle.capabilities.model_fingerprint
                 && handle.binding.model_fingerprint
@@ -523,7 +523,7 @@ async fn replacement(
         };
         if !caps.accepting_work
             || (original.binding.task.is_some() && !caps.task_derivation_v1)
-            || !supports_source(source, &caps)
+            || check_source_support(source, &caps).is_err()
             || caps.model_fingerprint != original.binding.model_fingerprint
             || usize::from(caps.max_rows) < original.binding.row_indices.len()
         {

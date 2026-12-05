@@ -400,11 +400,11 @@ async fn poll_or_cancel(socket: &Path, args: &Handle, cancel: bool) -> Result<se
     )?)?)
 }
 
-fn supports_source(
+fn check_source_support(
     source: &volparossa_content::provider::compute::dataset::VerifiedPublicDataset,
     caps: &rpc::Capabilities,
-) -> bool {
-    if source.is_code_proposal() {
+) -> Result<()> {
+    let supported = if source.is_code_proposal() {
         caps.code_proposal_v6
             && source.code_model_profile() == super::broker::profile_for_model(&caps.model).ok()
     } else if caps.code_proposal_v6 {
@@ -412,10 +412,16 @@ fn supports_source(
     } else if source.is_principle() {
         caps.principle_inference_v4
     } else if source.is_derived() {
+        ensure!(
+            source.required_model_profile() == Some(super::broker::profile_for_model(&caps.model)?),
+            "compute_derived_model_profile"
+        );
         caps.derived_inference_v3
     } else {
         !source.is_document() || caps.document_inference_v2
-    }
+    };
+    ensure!(supported, "compute_peer_document_not_supported");
+    Ok(())
 }
 
 fn binding(
@@ -430,10 +436,7 @@ fn binding(
         task.is_none() || caps.task_derivation_v1,
         "compute_peer_task_not_supported"
     );
-    ensure!(
-        supports_source(source, caps),
-        "compute_peer_document_not_supported"
-    );
+    check_source_support(source, caps)?;
     if let Some(task) = &task {
         task.question()?;
     }
