@@ -449,7 +449,7 @@ def check_evidence(value, revision):
             and observations["inference-inference"]["adapter_files"] == result["candidate_files"], "actual worker adapter mounts differ")
     for label, phase in (("uptake", "uptake"), ("receiver", "reserve-fetch")):
         R["check_network_path"](value["network"][label], phase, peers)
-    require(sources["model_before"] == value["model-after"] and value["process-cleanup"]["all_recorded_processes_ended"] is True
+    require(value["sources"]["model_before"] == value["model-after"] and value["process-cleanup"]["all_recorded_processes_ended"] is True
             and value["process-cleanup"]["checked_before_private_store_removal"] is True and all(value["cleanup"].values()),
             "model preservation or owned cleanup incomplete")
 
