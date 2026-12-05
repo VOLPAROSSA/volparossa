@@ -270,6 +270,8 @@ def inside(args, work, provision):
         MOZ_NO_REMOTE="1", MOZ_CRASHREPORTER_DISABLE="1", MOZ_UPLOAD_DIR=str(work / "upload"),
         XDG_CONFIG_HOME=str(work / "config"), XDG_CACHE_HOME=str(work / "cache"),
         XDG_RUNTIME_DIR=str(work / "runtime"), TMPDIR=str(work / "tmp"))
+    if provision["kind"] == "installed-browser-debian":
+        environment["MOZ_REMOTE_ALLOW_SYSTEM_ACCESS"] = "1"
     use_ui = tab_controls(provision)
     if use_ui:
         environment.update(DISPLAY=os.environ["DISPLAY"], XAUTHORITY=os.environ["XAUTHORITY"],
