@@ -280,6 +280,21 @@ It reads existing evidence and reports the builder's authenticated conclusions.
 Independent operation of the builder and reviewer organizations remains an
 external governance requirement.
 
+## Disposable publisher integration fixture
+
+The public Git recovery trial provisions a new private bare repository at the
+known predecessor before peer retrieval. Its separate local grant pins that
+store, the repository/ref, predecessor and successor, the builder policy digest,
+publisher and validity. A dedicated fixture publisher signs a purpose-specific
+intent binding the checked quorum decision, builder report, artifact and bundle.
+The fixture reassembles that native signature under the externally enrolled
+publisher, rechecks the build receipt and original approver signatures, verifies
+the recovered bundle tip and direct parent, and atomically updates the selected
+ref and its intent journal with Git's expected-old check. Read-back distinguishes
+an identical retry from a new stale intent. Invalid publisher signatures and
+substituted artifacts leave the predecessor and journal untouched. The only
+target is the empty bare repository created inside this disposable trial.
+
 ## Primary integration references
 
 - [GitHub App installation tokens and narrowed repository permissions](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)

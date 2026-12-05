@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Restore a disposable, owner-enrolled public Git history from independent custody peers."""
 import hashlib
-import shutil
 import json
 import os
 from pathlib import Path
@@ -31,14 +30,14 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
-def git(repo, *args, data=None):
+def git(repo, *args, data=None, capture_stderr=False):
     env = {'PATH': '/usr/bin:/bin', 'LC_ALL': 'C', 'GIT_CONFIG_GLOBAL': '/dev/null',
            'GIT_CONFIG_NOSYSTEM': '1', 'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_TERMINAL_PROMPT': '0',
            'GIT_AUTHOR_NAME': AUTHOR, 'GIT_COMMITTER_NAME': AUTHOR, 'GIT_AUTHOR_EMAIL': EMAIL,
            'GIT_COMMITTER_EMAIL': EMAIL, 'GIT_AUTHOR_DATE': DATE, 'GIT_COMMITTER_DATE': DATE}
     return subprocess.run(['/usr/bin/git', '-c', 'core.hooksPath=/dev/null', '-c', 'protocol.allow=never',
                            *args], cwd=repo, env=env, input=data or b'', stdout=subprocess.PIPE,
-                          timeout=10, check=True).stdout
+                          stderr=subprocess.PIPE if capture_stderr else None, timeout=10, check=True).stdout
 
 
 def bare(parent, name):
@@ -129,13 +128,14 @@ def enroll_approvers(cli, root, proposer):
         enrollment_sha256=enrolled, builder=signers[3][2], publisher=signers[4][2],
         recipe='public-readme-gzip-v1', checks=['git-direct-parent-v1','rebuild-matches-v1'],
         enrolled_at=at, expires=at+1200))
-    # The fixture exercises no publisher operation and retains only its enrolled public key.
-    shutil.rmtree(signers[4][0])
-    return signers[:4], enrollment, enrolled, policy, digest(policy)
+    publisher_fixture = runpy.run_path(str(Path(__file__).with_name('fixture-ref-publisher.py')))
+    target = publisher_fixture['provision'](root, REPOSITORY, COMMITS, HISTORY[0], signers[4][2],
+                                            digest(policy), at+1200, git, bare)
+    return signers, enrollment, enrolled, policy, digest(policy), target
 
 
 def ref_decision(cli, root, bundle, authority, fetched):
-    signers, enrollment, enrolled_digest, _, _ = authority
+    signers, enrollment, enrolled_digest, _, _, _ = authority
     keys = [key for _, _, key in signers[:2]]
     at = int(time.time())
     kind = 'application/vnd.volparossa.repository-ref-decision.v1+json'
@@ -186,7 +186,7 @@ def ref_decision(cli, root, bundle, authority, fetched):
 
 
 def build_decision(cli, root, repo, bundle, authority, ref_decision_fields):
-    signers, enrollment, enrolled_digest, policy, policy_digest = authority
+    signers, enrollment, enrolled_digest, policy, policy_digest, target = authority
     governance = json.loads(policy.read_text())
     started = int(time.time())
     def file(name, data):
@@ -242,6 +242,10 @@ def build_decision(cli, root, repo, bundle, authority, ref_decision_fields):
                     and result['builder']==governance['builder'] and result['enrolled_publisher']==governance['publisher']
                     and result['ref_updated'] is False, 'incorrect build verifier result')
             proof['result'] = result
+            publisher_fixture = runpy.run_path(str(Path(__file__).with_name('fixture-ref-publisher.py')))
+            proof['publisher_fixture'] = publisher_fixture['exercise'](root, cli, target, bundle,
+                result, lambda selected: verify(selected, policy, policy_digest), sign,
+                signers[4], signers[2], git)
             verify(other, policy, policy_digest, 'repository_build_artifact')
             saved = output.read_bytes()
             output.write_bytes(b'changed test output')
