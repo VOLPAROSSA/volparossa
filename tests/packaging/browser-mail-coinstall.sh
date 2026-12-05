@@ -84,6 +84,7 @@ if [ "$scenario" != baseline ]; then
 fi
 if volparossa compute --help >"$work/rejected" 2>&1; then exit 1; fi
 grep -F 'unrecognized subcommand' "$work/rejected"
+install -d -m 0700 -o mail-owner -g mail-owner /run/user/10001
 runuser -u mail-owner -- volparossa-mail --prepare-only
 test "$(dpkg-query -S /usr/libexec/volparossa-dns-worker)" = 'volparossa: /usr/libexec/volparossa-dns-worker'
 for unit in volparossa-agent volparossa-helper volparossa-mpquic; do

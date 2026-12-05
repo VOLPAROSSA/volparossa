@@ -1,0 +1,65 @@
+name: Browser Debian distribution
+on:
+  workflow_dispatch:
+  push:
+    branches: [trial/browser-mail-shared-core-20261205]
+    paths:
+      - tests/packaging/browser-native-app-pin.json
+permissions:
+  contents: read
+  actions: read
+jobs:
+  assemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Bind and assemble the three exact producer inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          proof=$RUNNER_TEMP/proof
+          bundle=$RUNNER_TEMP/bundle
+          dist=$RUNNER_TEMP/dist
+          mkdir "$proof" "$bundle" "$dist"
+          for source in bootstrap shared-core native-app; do
+            pin="tests/packaging/browser-$source-pin.json"
+            python3 -B tests/packaging/original-actions-artifacts.py "$pin" "$RUNNER_TEMP/input-$source"
+            cp "$pin" "$proof/"
+          done
+          install -m 0555 "$RUNNER_TEMP/input-bootstrap/volparossa-app-install" "$bundle/"
+          install -m 0444 "$RUNNER_TEMP/input-shared-core/core.deb" "$RUNNER_TEMP/input-native-app/app.deb" "$bundle/"
+          test "$(dpkg-deb -f "$bundle/app.deb" Package)" = volparossa-browser
+          test "$(dpkg-deb -f "$bundle/app.deb" Architecture)" = amd64
+          test "$(dpkg-deb -f "$bundle/core.deb" Version)" = 0.1.0-5
+          test "$(dpkg-deb -f "$bundle/core.deb" X-Volparossa-Compute)" = excluded
+          dpkg-deb -f "$bundle/app.deb" Depends | tr ',' '\n' | sed 's/^ *//' | grep -Fx 'volparossa-core-participant (= 1)'
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          archive=volparossa-browser-debian13-amd64.tar.gz
+          sh packaging/build-app-bundle.sh --build "$bundle" "$dist/$archive"
+          sh packaging/build-app-bundle.sh --build "$bundle" "$RUNNER_TEMP/rebuild.tar.gz"
+          cmp "$dist/$archive" "$RUNNER_TEMP/rebuild.tar.gz"
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "$dist/$archive" -C "$RUNNER_TEMP/unpacked"
+          for name in app.deb core.deb volparossa-app-install; do
+            cmp "$bundle/$name" "$RUNNER_TEMP/unpacked/installer/$name"
+          done
+          (cd "$bundle" && sha256sum app.deb core.deb volparossa-app-install) >"$proof/embedded.sha256"
+          (cd "$dist" && sha256sum "$archive" >"$archive.sha256")
+          cp "$dist/$archive.sha256" "$proof/"
+          cp "$RUNNER_TEMP/unpacked/installer/manifest.json" "$proof/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-debian-installer-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-assembly-receipt-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/proof/
+          if-no-files-found: error
+          retention-days: 7

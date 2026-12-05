@@ -1,0 +1,27 @@
+[
+  {
+    "repository": "VOLPAROSSA/volparossa",
+    "workflow": ".github/workflows/quality.yml",
+    "revision": "e822dc7057b6b5fabf766326f5040edf4010a129",
+    "run": 47361701214,
+    "attempt": 1,
+    "artifact": 15856130338,
+    "name": "volparossa-app-bootstrap-e822dc7057b6b5fabf766326f5040edf4010a129",
+    "bytes": 3649410,
+    "sha256": "f2509ead33265a745e8926065094dcbb50fa1654458394f75cc56ce3e81655a6",
+    "files": {
+      "volparossa-app-install": {
+        "bytes": 14796184,
+        "sha256": "192aeef5f66c02e03d332ee71a9f454562fbda71449c49cf2078b1bdadca6f8e",
+        "output": "volparossa-app-install",
+        "executable": true
+      },
+      "volparossa-app-install.sha256": {
+        "bytes": 89
+      },
+      "bootstrap-proof.json": {
+        "bytes": 235
+      }
+    }
+  }
+]
