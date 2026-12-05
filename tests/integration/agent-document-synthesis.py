@@ -39,7 +39,9 @@ def answer(output, handle, status, manifest, start, end, index, model_profile="s
             "report_sha256": status["report_sha256"], "package_manifest_id": manifest,
             "model_fingerprint": handle["binding"]["model_fingerprint"], "output_index": index,
             "source_start": start, "source_end": end, "generated_tokens": output["generated_tokens"], "text_truncated": False,
-            "generation": generation}
+            # Parent records serialize the checked native Generation fields in struct order.
+            "generation": {field: generation[field] for field in ("version", "stop_reason", "max_new_tokens", "model_profile")
+                           if field in generation}}
 
 
 def generation_limited(output, model_profile="smollm2-135m-v1"):
