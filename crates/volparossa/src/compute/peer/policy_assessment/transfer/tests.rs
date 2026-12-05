@@ -565,3 +565,93 @@ async fn structured_four_stage_projection_rejects_an_authentic_but_wrong_stage_c
         "compute_policy_output_contract"
     );
 }
+
+#[tokio::test]
+async fn retained_recipient_replays_without_socket_and_refuses_substitution() {
+    use clap::Parser as _;
+
+    #[derive(clap::Parser)]
+    struct Recipient {
+        #[command(flatten)]
+        fetch: Fetch,
+    }
+
+    let original = private_root();
+    let requester = SigningKey::from_bytes(&[25; 32]);
+    let bytes = fixture_bundle(original.path(), &requester).await;
+    let (enrolled, _) = storage::load(original.path()).unwrap();
+    let publisher = SigningKey::from_bytes(&[26; 32]);
+    let signed = publication(
+        &bytes,
+        policy_bundle::CONTENT_TYPE,
+        &publisher,
+        Validity {
+            created: now().unwrap(),
+            expires: enrolled.expires,
+        },
+    );
+    let parent = private_root();
+    let output = parent.path().join("received");
+    drop(task::open_directory(&output, false).unwrap());
+    for (name, data) in [
+        ("assessment.manifest", signed.encode()),
+        ("assessment.bundle", bytes.clone()),
+        (
+            "result.json",
+            storage::read(&original.path().join("result.json"), 256 * 1024).unwrap(),
+        ),
+    ] {
+        task::write_bytes(&output.join(name), &data, false).unwrap();
+    }
+    let id = hex::encode(
+        signed
+            .verify(&publisher.verifying_key(), now().unwrap())
+            .unwrap()
+            .manifest_id(),
+    );
+    let mut args = Recipient::try_parse_from([
+        "test",
+        "--verify-retained",
+        "--execute",
+        "--output",
+        output.to_str().unwrap(),
+        "--publisher-key",
+        &key(&publisher),
+        "--name",
+        "synthetic-transport-fixture",
+        "--manifest-id",
+        &id,
+        "--requester-key",
+        &key(&requester),
+        "--source-publisher-key",
+        &enrolled.scope.source_publisher_key,
+        "--source-manifest-id",
+        &enrolled.scope.source_manifest_id,
+        "--provider-key",
+        &enrolled.providers[0],
+        "--provider-key",
+        &enrolled.providers[1],
+    ])
+    .unwrap()
+    .fetch;
+    let absent = parent.path().join("absent.sock");
+    fetch(&args, &absent).await.unwrap();
+    args.provider_key.swap(0, 1);
+    assert_eq!(
+        fetch(&args, &absent).await.unwrap_err().to_string(),
+        "compute_policy_bundle_selected_authorities"
+    );
+    args.provider_key.swap(0, 1);
+    task::write_bytes(&output.join("result.json"), b"{}", true).unwrap();
+    assert_eq!(
+        fetch(&args, &absent).await.unwrap_err().to_string(),
+        "compute_policy_retained_result_changed"
+    );
+    let mut altered = bytes;
+    altered[0] ^= 1;
+    task::write_bytes(&output.join("assessment.bundle"), &altered, true).unwrap();
+    assert_eq!(
+        fetch(&args, &absent).await.unwrap_err().to_string(),
+        "compute_policy_retained_content"
+    );
+}

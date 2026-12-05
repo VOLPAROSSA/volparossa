@@ -456,13 +456,15 @@ content_custody_run() {
     git_cache=$WORK/state-client/git-recovery-cache
     [ ! -e "$git_fixture" ] && [ ! -L "$git_fixture" ] && [ ! -e "$git_cache" ] && [ ! -L "$git_cache" ] || fail GIT_RECOVERY_NOT_FRESH
     install -d -o "$WORKER_UID" -g "$WORKER_GID" -m 0700 "$git_fixture" || fail GIT_RECOVERY_NOT_FRESH
+    set --
+    if [ "${MAIL_UPDATE_CUSTODY:-no}" != yes ]; then set -- --verify-ref; fi
     # This process can contact the already running Client only via its local Unix socket.
     # Git itself has no external interface, mirror credential, checkout or publisher socket.
     timeout --signal=TERM --kill-after=5s 480s unshare --net -- setpriv \
         --reuid="$WORKER_UID" --regid="$WORKER_GID" --groups="$custody_control_gid" \
         --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
         -- python3 -B "$WORK/bin/public-git-recovery.py" "$binary_directory/volparossa" \
-        "$WORK/runtime-client/control/agent.sock" "$git_fixture" "$git_cache" "$git_holder" "$git_holder_peer" \
+        "$WORK/runtime-client/control/agent.sock" "$git_fixture" "$git_cache" "$git_holder" "$git_holder_peer" "$@" \
         >"$WORK/content-custody-git-recovery.json" || fail GIT_PEER_RECOVERY_FAILED
     rmdir "$git_fixture" || fail GIT_RECOVERY_CLEANUP_FAILED
     if [ "${MAIL_UPDATE_CUSTODY:-no}" = yes ]; then

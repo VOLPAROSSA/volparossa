@@ -26,6 +26,9 @@ pub(crate) struct Options {
     /// Completed aggregate-adapters directory; original inputs/approval must remain live.
     #[arg(long)]
     directory: PathBuf,
+    /// Require a version-two approval using this independently pinned validation key.
+    #[arg(long, value_parser=content::parse_publisher_key)]
+    require_validation_publisher: Option<VerifyingKey>,
     /// Explicit publisher-local adapter channel. Other nodes must independently trust it.
     #[arg(long, value_parser=content::parse_content_name)]
     publish_name: String,
@@ -106,8 +109,7 @@ fn request(args: &Options, approved: &aggregate::Approved) -> Result<Value> {
             "aggregate_publication_path_overlap"
         );
     }
-    Ok(
-        json!({"version":1,"operation":"compute_publish_aggregate","publication_kind":"adapter_aggregation",
+    let mut request = json!({"version":1,"operation":"compute_publish_aggregate","publication_kind":"adapter_aggregation",
         "directory":args.directory,"approval":approved.identity,
         "bundle":{"bytes":approved.bundle.len(),"sha256":digest(&approved.bundle)},
         "publisher_key":hex::encode(args.publication_key.as_bytes()),"name":args.publish_name,
@@ -115,8 +117,17 @@ fn request(args: &Options, approved: &aggregate::Approved) -> Result<Value> {
         "cache":args.publish_cache,"limits":args.limits.configuration(),
         "expires_not_after":approved.expires,"maximum_lifetime_seconds":3600,
         "optimizer_steps":0,"model_activated":false,"remote_training_attestation":false,
-        "general_quality_proven":false}),
-    )
+        "general_quality_proven":false});
+    if let Some(publisher) = &args.require_validation_publisher {
+        let expected = hex::encode(publisher.as_bytes());
+        ensure!(
+            approved.identity["independent_validation_publisher"].as_str()
+                == Some(expected.as_str()),
+            "aggregate_publication_independent_validator_required"
+        );
+        request["required_validation_publisher"] = expected.into();
+    }
+    Ok(request)
 }
 
 fn manifest(
@@ -233,6 +244,7 @@ pub(super) async fn prepare_loop(
     activity: &watch::Receiver<bool>,
 ) -> Result<Prepared> {
     let publication = Options {
+        require_validation_publisher: None,
         directory: directory.to_path_buf(),
         publish_name: args
             .publish_name
@@ -554,6 +566,35 @@ mod tests {
         ] {
             assert!(approval_time(Some(&changed), true, 1300).is_err());
         }
+    }
+
+    #[test]
+    fn strict_publisher_rejects_legacy_approval_and_wrong_validator() {
+        let root = tempfile::tempdir().unwrap();
+        let key = SigningKey::from_bytes(&[119; 32]).verifying_key();
+        let validator = SigningKey::from_bytes(&[120; 32]).verifying_key();
+        let mut args = arguments(root.path(), &key);
+        let mut approved = aggregate::Approved {
+            bundle: vec![1],
+            expires: 1300,
+            identity: json!({}),
+        };
+        assert!(
+            request(&args, &approved)
+                .unwrap()
+                .get("required_validation_publisher")
+                .is_none()
+        );
+        args.require_validation_publisher = Some(validator);
+        assert!(request(&args, &approved).is_err());
+        approved.identity["independent_validation_publisher"] = hex::encode(key.as_bytes()).into();
+        assert!(request(&args, &approved).is_err());
+        approved.identity["independent_validation_publisher"] =
+            hex::encode(validator.as_bytes()).into();
+        assert_eq!(
+            request(&args, &approved).unwrap()["required_validation_publisher"],
+            hex::encode(validator.as_bytes())
+        );
     }
 
     #[test]

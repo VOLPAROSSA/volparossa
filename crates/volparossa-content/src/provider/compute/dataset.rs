@@ -134,6 +134,15 @@ impl VerifiedPublicDataset {
         }
     }
 
+    /// Exact base profile required for synthesis or a fixed public code proposal.
+    pub fn required_model_profile(&self) -> Option<crate::model_profile::ModelProfile> {
+        match &self.dataset {
+            Profile::Derived(dataset) => Some(dataset.model_profile),
+            Profile::CodeProposal(dataset) => Some(dataset.model_profile),
+            Profile::Repository(_) | Profile::Document(_) | Profile::Principle(_) => None,
+        }
+    }
+
     /// Publisher-bound fixed output contract, not permission to activate network policy.
     pub fn output_contract(&self) -> Option<PrincipleOutputContract> {
         match &self.dataset {

@@ -343,7 +343,11 @@ def check_evidence(value, revision):
     require(events == retained["events"] and final == retained["result"] and final["completed_packages"] == 1
             and final["packages"][0]["attempts"] == 2 and final["packages"][0]["pending_handles"] == [], "owner did not complete exact attempts")
     outputs = final["packages"][0]["outputs"]
-    require(outputs == [dict(result["outputs"][0], report_sha256=retry["status"]["report_sha256"]),
+    retry_row = json.loads(retry["status"]["report_json"])["outputs"][0]
+    fields = ("generated_tokens", "generation", "text_truncated")
+    # Legacy reports have no ending contract. A present contract binds every signed field.
+    generation = {key: retry_row[key] for key in fields} if "generation" in retry_row else {}
+    require(outputs == [dict(result["outputs"][0], **generation, report_sha256=retry["status"]["report_sha256"]),
                         dict(first["outputs"][1], report_sha256=statuses[1]["report_sha256"])], "completed row was rerun/replaced")
     for name in files:
         FOLLOW["decode"](files, name, True)
