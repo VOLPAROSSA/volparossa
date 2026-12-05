@@ -9,11 +9,11 @@ staged_binary_directory=
 staged_native_binary=
 usage() {
     printf '%s\n' \
-        'usage: packaging/build-deb.sh [--preview|--build|--build-mail]' \
+        'usage: packaging/build-deb.sh [--preview|--build|--build-apps|--build-mail]' \
         '       packaging/build-deb.sh --stage-built ABSOLUTE_BINARY_DIRECTORY ABSOLUTE_NATIVE_BINARY' \
         '' \
         'Preview is the non-writing default. --build performs the explicit non-root build.' \
-        '--build-mail builds the Mail core without model compute and quote services.' \
+        '--build-apps builds the shared Core without model compute and quote services (--build-mail is an alias).' \
         '--stage-built packages existing exact-source development binaries; it is not a release build.' \
         'Set VOLPAROSSA_PACKAGE_DNS_WORKER to an absolute path to the same-source Debian DNS worker binary.' \
         'The staging mode requires both that path and VOLPAROSSA_PACKAGE_SOURCE_REVISION (40 lowercase hex characters).'
@@ -25,7 +25,7 @@ case "$#" in
         case "$1" in
             --preview) mode=preview ;;
             --build) mode=build ;;
-            --build-mail) mode=build-mail ;;
+            --build-apps|--build-mail) mode=build-apps ;;
             -h|--help) usage; exit 0 ;;
             *) usage >&2; exit 64 ;;
         esac
@@ -125,7 +125,7 @@ else
         exit 1
     fi
     release_directory=$cargo_target_directory/release
-    if [ "$mode" = build-mail ]; then
+    if [ "$mode" = build-apps ]; then
         cargo build --locked --release --no-default-features \
             -p volparossa -p volparossa-agent -p volparossa-helper-entry \
             --bin volparossa --bin volparossa-agent --bin volparossa-helper
@@ -265,6 +265,9 @@ sed -e "s/@VERSION@/$version/g" \
     -e "s/@ARCHITECTURE@/$architecture/g" \
     -e "s/@INSTALLED_SIZE@/$installed_size/g" \
     "$script_directory/debian/control.binary.in" > "$package_root/DEBIAN/control"
+if [ "$mode" = build-apps ]; then
+    printf '%s\n' 'X-Volparossa-Compute: excluded' >>"$package_root/DEBIAN/control"
+fi
 install -m 0644 "$script_directory/debian/conffiles" "$package_root/DEBIAN/conffiles"
 for maintainer_script in postinst prerm postrm; do
     install -m 0755 "$script_directory/debian/$maintainer_script" \

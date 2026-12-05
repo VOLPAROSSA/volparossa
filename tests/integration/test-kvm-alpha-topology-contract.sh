@@ -604,7 +604,7 @@ grep -F -- '--mpquic "$VOLPAROSSA_ALPHA_MPQUIC"' "$WORKFLOW" >/dev/null
 grep -F -- '--package "$VOLPAROSSA_ALPHA_PACKAGE"' "$WORKFLOW" >/dev/null
 grep -F 'MAIL_RELEASE: ${{ inputs.mail_release }}' "$WORKFLOW" >/dev/null
 grep -Fx '          build_mode=--build' "$WORKFLOW" >/dev/null
-grep -Fx '          if [[ $MAIL_RELEASE == true ]]; then build_mode=--build-mail; fi' "$WORKFLOW" >/dev/null
+grep -Fx '          if [[ $MAIL_RELEASE == true ]]; then build_mode=--build-apps; fi' "$WORKFLOW" >/dev/null
 [ "$(grep -Fc './packaging/build-deb.sh "$build_mode"' "$WORKFLOW")" -eq 2 ]
 grep -F 'volparossa-package-target-rebuild' "$WORKFLOW" >/dev/null
 grep -F 'cmp -- "$first_package" "$package"' "$WORKFLOW" >/dev/null
