@@ -1,6 +1,7 @@
 //! Portable public concept judgments: exact original signatures, no new enforcement authority.
 
 mod bundle;
+mod retained;
 use super::*;
 use crate::content::policy_bundle;
 use std::os::unix::fs::PermissionsExt as _;
@@ -33,10 +34,17 @@ pub(crate) struct Fetch {
     name: String,
     #[arg(long, value_parser = parse_manifest)]
     manifest_id: [u8; 32],
-    #[arg(long)]
-    cache: PathBuf,
-    #[arg(long)]
+    #[arg(
+        long,
+        required_unless_present = "verify_retained",
+        conflicts_with = "verify_retained"
+    )]
+    cache: Option<PathBuf>,
+    #[arg(long, requires = "cache")]
     reuse_cache: bool,
+    /// Reopen the recipient's complete retained assessment with no agent or cache access.
+    #[arg(long)]
+    verify_retained: bool,
     #[arg(long)]
     output: PathBuf,
     /// Original requester; never inferred as trusted from the package.
@@ -158,7 +166,7 @@ pub(in crate::compute::peer) fn pack_value(args: &Pack) -> Result<Value> {
 
 pub(in crate::compute::peer) async fn fetch(args: &Fetch, socket: &Path) -> Result<()> {
     ensure!(
-        args.output.is_absolute() && args.cache.is_absolute(),
+        args.output.is_absolute() && args.cache.as_ref().is_none_or(|cache| cache.is_absolute()),
         "compute_policy_paths_absolute"
     );
     ensure!(
@@ -168,18 +176,32 @@ pub(in crate::compute::peer) async fn fetch(args: &Fetch, socket: &Path) -> Resu
     if !args.execute {
         println!(
             "{}",
-            json!({"operation":"compute_policy_fetch","execute":false,
+            json!({"operation":if args.verify_retained { "compute_policy_verify_retained" } else { "compute_policy_fetch" },"execute":false,
             "network_policy_activation":false,"model_execution":false})
         );
         return Ok(());
     }
-    let _output = task::open_directory(&args.output, false)?;
+    let _output = task::open_directory(&args.output, args.verify_retained)?;
+    if args.verify_retained {
+        let result = retained::verify(args)?;
+        println!(
+            "{}",
+            json!({"operation":"compute_policy_verify_retained","complete":true,
+            "decision":result["decision"], "manifest_id":hex::encode(args.manifest_id),
+            "provider_signed_claims_verified":true,"model_execution":false,
+            "network_policy_activation":false,"independent_execution_proven":false})
+        );
+        return Ok(());
+    }
     let downloaded = policy_bundle::fetch(
         &policy_bundle::Selection {
             publisher: args.publisher_key,
             name: args.name.clone(),
             manifest_id: args.manifest_id,
-            cache: args.cache.clone(),
+            cache: args
+                .cache
+                .clone()
+                .context("compute_policy_cache_required")?,
             reuse_cache: args.reuse_cache,
             limits: args.limits.clone(),
         },
@@ -187,30 +209,7 @@ pub(in crate::compute::peer) async fn fetch(args: &Fetch, socket: &Path) -> Resu
         &args.output,
     )
     .await?;
-    let package = bundle::decode(&downloaded.bytes)?;
-    let requester = hex::encode(args.requester_key.as_bytes());
-    ensure!(
-        package.requester_key == requester,
-        "compute_policy_bundle_requester"
-    );
-    let retained = private_temporary(&args.output)?;
-    package.materialize(retained.path())?;
-    let (enrolled, _) = storage::load(retained.path())?;
-    ensure!(
-        enrolled.scope.source_publisher_key == hex::encode(args.source_publisher_key.as_bytes())
-            && enrolled.scope.source_manifest_id == hex::encode(args.source_manifest_id)
-            && enrolled.providers
-                == [
-                    hex::encode(args.provider_key[0].as_bytes()),
-                    hex::encode(args.provider_key[1].as_bytes())
-                ]
-            && downloaded.expires <= enrolled.expires
-            && now()? < downloaded.expires,
-        "compute_policy_bundle_selected_authorities"
-    );
-    let result = replay(retained.path(), &requester)?;
-    retained.close()?;
-    ensure!(now()? < downloaded.expires, "compute_policy_bundle_expired");
+    let result = verify_selected(args, &downloaded.bytes, downloaded.expires)?;
     task::write_bytes(
         &args.output.join("assessment.bundle"),
         &downloaded.bytes,
@@ -230,6 +229,34 @@ pub(in crate::compute::peer) async fn fetch(args: &Fetch, socket: &Path) -> Resu
         "independent_execution_proven":false,"network_policy_activation":false})
     );
     Ok(())
+}
+
+fn verify_selected(args: &Fetch, bytes: &[u8], expires: u64) -> Result<Value> {
+    let package = bundle::decode(bytes)?;
+    let requester = hex::encode(args.requester_key.as_bytes());
+    ensure!(
+        package.requester_key == requester,
+        "compute_policy_bundle_requester"
+    );
+    let retained = private_temporary(&args.output)?;
+    package.materialize(retained.path())?;
+    let (enrolled, _) = storage::load(retained.path())?;
+    ensure!(
+        enrolled.scope.source_publisher_key == hex::encode(args.source_publisher_key.as_bytes())
+            && enrolled.scope.source_manifest_id == hex::encode(args.source_manifest_id)
+            && enrolled.providers
+                == [
+                    hex::encode(args.provider_key[0].as_bytes()),
+                    hex::encode(args.provider_key[1].as_bytes())
+                ]
+            && expires <= enrolled.expires
+            && now()? < expires,
+        "compute_policy_bundle_selected_authorities"
+    );
+    let result = replay(retained.path(), &requester)?;
+    retained.close()?;
+    ensure!(now()? < expires, "compute_policy_bundle_expired");
+    Ok(result)
 }
 
 fn private_temporary(parent: &Path) -> Result<tempfile::TempDir> {

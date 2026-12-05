@@ -434,6 +434,35 @@ agent_policy_assessment_run() {
     PHASE=agent-policy-assessment-offline-replay
     agent_jobs_stop || fail POLICY_BROKERS_STOP_FAILED
     python3 -B "$policy_script" stopped "$WORK" || fail POLICY_WORKER_STILL_ALIVE
+    # Verify the recipient's copy with its original pins after route and worker shutdown.
+    # A missing socket makes any attempt to fetch evidence fail the positive probe.
+    for policy_check in selected reversed; do
+        if [ "$policy_check" = selected ]; then
+            set -- "$jobs_key_a" "$jobs_key_b"
+        else
+            set -- "$jobs_key_b" "$jobs_key_a"
+        fi
+        policy_check_status=0
+        setpriv --reuid="$AGENT_UID" --regid="$AGENT_GID" --clear-groups \
+            --inh-caps=-all --ambient-caps=-all --bounding-set=-all --no-new-privs \
+            -- "$binary_directory/volparossa" --control-socket "$jobs_source/absent.sock" \
+            compute peer policy-fetch --verify-retained --publisher-key "$policy_bundle_publisher" \
+            --name "$policy_bundle_name" --manifest-id "$policy_bundle_manifest" --requester-key "$policy_requester" \
+            --source-publisher-key "$jobs_publisher" --source-manifest-id "$policy_manifest" \
+            --provider-key "$1" --provider-key "$2" --output "$jobs_source/policy-bundle-fetch" --execute \
+            >"$WORK/agent-policy-assessment-retained-$policy_check.json" \
+            2>"$WORK/agent-policy-assessment-retained-$policy_check.err" || policy_check_status=$?
+        if [ "$policy_check" = selected ]; then
+            [ "$policy_check_status" -eq 0 ] && jq -e --arg manifest "$policy_bundle_manifest" \
+                --slurpfile first "$WORK/agent-policy-assessment-fetch.json" \
+                '.complete and .manifest_id == $manifest and .provider_signed_claims_verified and
+                 .decision == $first[0].decision and .model_execution == false and .network_policy_activation == false' \
+                "$WORK/agent-policy-assessment-retained-selected.json" >/dev/null || fail POLICY_RECIPIENT_REPLAY_FAILED
+        else
+            [ "$policy_check_status" -ne 0 ] && grep -Fq 'compute_policy_bundle_selected_authorities' \
+                "$WORK/agent-policy-assessment-retained-reversed.err" || fail POLICY_RECIPIENT_WRONG_PINS_ACCEPTED
+        fi
+    done
     agent_policy_assessment_cli compute peer policy-assess --output "$policy_root" --resume --execute \
         >"$WORK/agent-policy-assessment-resume.json" 2>"$WORK/agent-policy-assessment-resume.err" \
         || fail POLICY_OFFLINE_REPLAY_FAILED
