@@ -86,7 +86,96 @@ def restore(root, bundle, expected_hash, revisions):
     require(git(repo, 'rev-parse', REF).decode().strip() == revisions[-1], 'restored ref differs')
 
 
-def trial(cli, control, parent, cache, holder_key, holder_peer):
+DECISION_PURPOSE = 'approve_public_git_ref_successor_v1'
+
+
+def decision_cli(cli, args, expected_error=None):
+    proc = subprocess.run([cli, *args], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+    if expected_error is None:
+        proc.check_returncode()
+    else:
+        require(proc.returncode != 0 and expected_error.encode() in proc.stderr and not proc.stdout,
+                'missing expected refusal ' + expected_error)
+    return proc.stdout
+
+
+def decision_input(root, name, value):
+    path = root / name
+    path.write_text(json.dumps(value, separators=(',', ':')))
+    path.chmod(0o600)
+    return path
+
+
+def enroll_approvers(cli, root, proposer):
+    signers = []
+    for index in range(3):
+        identity = root / ('signer-' + str(index))
+        identity.mkdir(mode=0o700)
+        secret = identity / 'passphrase'
+        secret.write_text(secrets.token_hex(24))
+        secret.chmod(0o600)
+        unlock = ['--identity', identity / 'identity.key', '--passphrase-file', secret]
+        decision_cli(cli, ['init', *unlock])
+        key = json.loads(decision_cli(cli, ['content', 'recipient-key', *unlock]))['identity_public_key_hex']
+        signers.append((identity, unlock, key))
+
+    keys = [key for _, _, key in signers[:2]]
+    at = int(time.time())
+    enrollment = decision_input(root, 'enrollment', dict(version=1, purpose=DECISION_PURPOSE, repository_id=REPOSITORY, ref_name=REF,
+        epoch=1, predecessor=COMMITS[0], proposer=proposer, approvers=keys, threshold=2, expires=at+1200))
+    return signers, enrollment, digest(enrollment)
+
+
+def ref_decision(cli, root, bundle, authority, fetched):
+    signers, enrollment, enrolled_digest = authority
+    keys = [key for _, _, key in signers[:2]]
+    at = int(time.time())
+    kind = 'application/vnd.volparossa.repository-ref-decision.v1+json'
+    repo = bare(root, 'decision-reader.git')
+    git(repo, 'bundle', 'unbundle', bundle)
+    git(repo, 'update-ref', REF, COMMITS[0], '0' * 40)
+    require(git(repo, 'rev-list', '--parents', '-1', COMMITS[1]).decode().split() == COMMITS[::-1],
+            'candidate is not the direct successor')
+    def current():
+        return git(repo, 'rev-parse', REF).decode().strip()
+
+    evidence = decision_input(root, 'fetch-evidence', fetched)
+    decision = decision_input(root, 'decision', dict(version=1, purpose=DECISION_PURPOSE, repository_id=REPOSITORY, ref_name=REF,
+        epoch=1, enrollment_sha256=enrolled_digest, predecessor=current(), successor=COMMITS[1],
+        bundle_sha256=digest(bundle), evidence_sha256=digest(evidence), issued_at=at, expires=at+900))
+    manifests = []
+    for directory, unlock, key in signers:
+        manifest = directory / 'approval.pb'
+        decision_cli(cli, ['content', 'publish', '--input', decision, '--expected-input-sha256', digest(decision),
+                '--expected-publisher-key', key, '--cache', directory / 'chunks', '--manifest', manifest,
+                '--name', 'repository-ref-decision', '--content-type', kind, '--revision', '1',
+                '--lifetime-seconds', '300', *unlock])
+        manifests.append(manifest)
+    def verify(predecessor, approvals, error=None):
+        return decision_cli(cli, ['compute', 'peer', 'verify-repository-decision', '--enrollment', enrollment,
+            '--enrollment-sha256', enrolled_digest, '--decision', decision, '--bundle', bundle,
+            '--evidence', evidence, '--current-commit', predecessor, '--candidate-commit', COMMITS[1],
+            *(arg for item in approvals for arg in ('--endorsement', item))], error)
+
+    receipt = json.loads(verify(current(), manifests[:2]))
+    require(receipt['verified'] and receipt['approved_by'] == keys and receipt['threshold'] == 2
+            and receipt['decision_sha256'] == digest(decision) and receipt['bundle_sha256'] == digest(bundle)
+            and receipt['evidence_sha256'] == digest(evidence) and not receipt['ref_updated']
+            and not receipt['release_authorized'] and not receipt['build_executed'], 'incorrect verified result')
+    refusals = {'wrong_authority': (current(), manifests[1:], 'repository_ref_endorsement_authority'),
+                'stale_predecessor': (COMMITS[1], manifests[:2], 'repository_ref_selection'),
+                'reordered': (current(), manifests[1::-1], 'repository_ref_endorsement_authority'),
+                'missing_quorum': (current(), manifests[:1], 'repository_ref_threshold')}
+    for predecessor, approvals, error in refusals.values():
+        verify(predecessor, approvals, error)
+    require(current() == COMMITS[0], 'read-only verification changed the repository ref')
+    return dict(result=receipt, current_ref_after=current(), independent_operator_ownership_proven=False,
+                refusals={label: case[2] for label, case in refusals.items()},
+                enrollment=enrollment.read_text(), decision=decision.read_text(), evidence=evidence.read_text(),
+                endorsements=[manifest.read_bytes().hex() for manifest in manifests[:2]])
+
+
+def trial(cli, control, parent, cache, holder_key, holder_peer, verify_ref=False):
     require(os.geteuid() != 0 and [n for _, n in socket.if_nameindex()] == ['lo'],
             'requires an unprivileged disposable receiver without an external interface')
     require(re.fullmatch(r'[0-9a-f]{64}', holder_key) and holder_peer,
@@ -109,6 +198,7 @@ def trial(cli, control, parent, cache, holder_key, holder_peer):
             unlock = ['--identity', identity, '--passphrase-file', secret]
             command('init', *unlock)
             key = json.loads(command('content', 'recipient-key', *unlock))['identity_public_key_hex']
+            authority = enroll_approvers(cli, root, key) if verify_ref else None
             manifest, store = source / 'manifest.bin', source / 'chunks'
             published = json.loads(command('content', 'publish', '--input', bundle, '--expected-input-sha256', sha,
                 '--expected-publisher-key', key, '--cache', store, '--manifest', manifest, '--name', NAME,
@@ -133,6 +223,7 @@ def trial(cli, control, parent, cache, holder_key, holder_peer):
                 and fetched['providers_used'] == 1 and maximum_bytes == fetched['bytes'] == fetched['peer_bytes'],
                 'bounded fresh download did not match the enrolled holder and publication')
         restore(root, downloaded, sha, COMMITS)
+        extra = {"ref_decision": ref_decision(cli, root, downloaded, authority, fetched)} if verify_ref else {}
         raw_bundle = downloaded.read_bytes().hex()
     require(not root.exists(), 'owner fixture cleanup incomplete')
     return dict(repository_id=REPOSITORY, ref=REF, revisions=COMMITS, bundle_sha256=sha, manifest_id=mid,
@@ -142,7 +233,7 @@ def trial(cli, control, parent, cache, holder_key, holder_peer):
                     'sha256', 'bytes', 'peer_bytes', 'provider_peer_ids', 'providers_used', 'publication_expires_unix_seconds')},
                 custody_receipt=deposit['observations'][0]['signed_receipt_hex'],
                 downloaded_bytes=fetched['bytes'], publisher_removed=True, empty_receiver=True,
-                strict_fsck=True, mirror_inaccessible=True, fixture_removed=True)
+                strict_fsck=True, mirror_inaccessible=True, fixture_removed=True, **extra)
 
 
 def verify_host(receipt, topology, source):
@@ -195,10 +286,21 @@ def verify_host(receipt, topology, source):
 
 
 if __name__ == '__main__':
-    if sys.argv[1] == 'verify-host':
+    if sys.argv[1] == 'test-decision':
+        cli, archived = sys.argv[2:]
+        receipt = json.loads(Path(archived).read_bytes())
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            authority = enroll_approvers(cli, root, receipt['publisher_key'])
+            bundle = root / 'received.bundle'
+            bundle.write_bytes(bytes.fromhex(receipt['received_bundle']))
+            require(digest(bundle) == receipt['bundle_sha256'], 'archived fixture digest changed')
+            print(json.dumps(ref_decision(cli, root, bundle, authority, receipt['fetch'])))
+    elif sys.argv[1] == 'verify-host':
         receipt, topology, source = sys.argv[2:]
         require(Path(receipt).stat().st_size <= 131072, 'oversized Git recovery receipt')
         verify_host(json.loads(Path(receipt).read_bytes()), json.loads(Path(topology).read_bytes()), source)
     else:
-        cli, control, parent, cache, key, peer = sys.argv[1:]
-        print(json.dumps(trial(cli, control, Path(parent), Path(cache), key, peer)))
+        cli, control, parent, cache, key, peer, *extra = sys.argv[1:]
+        require(extra in ([], ["--verify-ref"]), "unknown trial option")
+        print(json.dumps(trial(cli, control, Path(parent), Path(cache), key, peer, bool(extra))))

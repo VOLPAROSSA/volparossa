@@ -8,6 +8,7 @@ mod executors;
 mod follow;
 mod policy_assessment;
 mod readiness;
+mod repository_decision;
 mod resume;
 mod task;
 mod transcript;
@@ -54,6 +55,8 @@ pub(crate) enum Command {
     Task(Box<task::Options>),
     /// Tokenize one explicitly public document and execute all its excerpts on selected peers.
     Document(Box<document::Options>),
+    /// Verify a bounded public ref decision under externally pinned governance without updating Git.
+    VerifyRepositoryDecision(Box<repository_decision::Options>),
     /// Two selected peers assess one public publication and cross-review a local concept verdict.
     PolicyAssess(Box<policy_assessment::Options>),
     /// Package complete public assessments with their original provider-signed Poll replies.
@@ -283,6 +286,7 @@ pub(crate) async fn run(command: Command, socket: &Path) -> Result<()> {
         Command::Workflow(args) => return workflow::run(&args, socket).await,
         Command::Task(args) => return task::run(&args, socket).await,
         Command::Document(args) => return document::run(&args, socket).await,
+        Command::VerifyRepositoryDecision(args) => repository_decision::verify(&args)?,
         Command::PolicyAssess(args) => return policy_assessment::run(&args, socket).await,
         Command::PolicyPack(args) => return policy_assessment::transfer::pack(&args),
         Command::PolicyFetch(args) => {
