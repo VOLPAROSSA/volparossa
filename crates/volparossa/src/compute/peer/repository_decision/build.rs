@@ -18,6 +18,7 @@ const CHECKS: [&str; 2] = ["git-direct-parent-v1", "rebuild-matches-v1"];
 const CONTENT_TYPE: &str = "application/vnd.volparossa.repository-build.v1+json";
 
 #[derive(Debug, Args)]
+#[group(id = "RepositoryBuildVerification")]
 pub(crate) struct Options {
     #[command(flatten)]
     decision: super::Options,
