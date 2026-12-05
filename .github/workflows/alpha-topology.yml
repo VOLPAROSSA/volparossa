@@ -105,7 +105,7 @@ on:
         type: boolean
         default: false
       mail_release:
-        description: In alpha, build and test the Core package without experimental compute for Mail
+        description: In alpha, build and test the Core package without experimental compute for Mail and Browser
         type: boolean
         default: false
 
@@ -660,7 +660,7 @@ jobs:
               cmp /output/first/volparossa-dns-worker /output/second/volparossa-dns-worker
             '
           build_mode=--build
-          if [[ $MAIL_RELEASE == true ]]; then build_mode=--build-mail; fi
+          if [[ $MAIL_RELEASE == true ]]; then build_mode=--build-apps; fi
           SOURCE_DATE_EPOCH="$source_date_epoch" \
             VOLPAROSSA_PACKAGE_DNS_WORKER="$dns_root/first/volparossa-dns-worker" \
             ./packaging/build-deb.sh "$build_mode"
@@ -695,13 +695,14 @@ jobs:
           printf 'Reproducible package SHA-256: %s\n' "$second_sha256"
           printf 'VOLPAROSSA_ALPHA_PACKAGE=%s\n' "$package" >>"$GITHUB_ENV"
 
-      - name: Verify the Mail Core package omits experimental compute
+      - name: Verify the shared application Core package omits experimental compute
         if: inputs.mail_release && inputs.scenario == 'alpha'
         run: |
           set -euo pipefail
           probe=$(mktemp -d)
           trap 'rm -rf -- "$probe"' EXIT
           dpkg-deb --extract "$VOLPAROSSA_ALPHA_PACKAGE" "$probe"
+          test "$(dpkg-deb -f "$VOLPAROSSA_ALPHA_PACKAGE" X-Volparossa-Compute)" = excluded
           cli="$probe/usr/bin/volparossa"
           for command in compute 'content agent'; do
             read -ra args <<< "$command"

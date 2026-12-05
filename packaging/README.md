@@ -11,10 +11,15 @@ refuses to overwrite an existing candidate.
 SOURCE_DATE_EPOCH=1767225600 ./packaging/build-deb.sh --build
 ```
 
-Use `./packaging/build-deb.sh --build-mail` for the Mail package. It builds the CLI,
+Use `./packaging/build-deb.sh --build-apps` for the shared Mail and Browser Core
+(`--build-mail` remains an alias). It builds the CLI,
 agent and helper with the model compute feature disabled. Mailbox, custody, and
 private storage use the existing control protocol. The full `--build` profile
-continues to include compute.
+continues to include compute. Only the shared release build records
+`X-Volparossa-Compute: excluded` in the Debian control metadata. Browser bundle
+assembly requires this field on its authenticated Core input. Installation reuses
+a compatible Core selected by the operator, including the public 0.1.0-4 release.
+Release authentication covers the complete archive and its metadata.
 
 Private Unbound is the packaged Exit default. Core includes the fixed inherited-pipe
 DNS worker and depends on `libunbound8 >= 1.26.1` and `dns-root-data`. Build the worker

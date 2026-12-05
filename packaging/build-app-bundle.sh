@@ -42,6 +42,12 @@ validate_inputs() {
     has_relation "$app_dependencies" volparossa
     has_relation "$app_dependencies" 'volparossa-core-apps (= 1)'
     [ "$(dpkg-deb -f "$1/core.deb" Package)" = volparossa ]
+    if [ "$app_name" = volparossa-browser ]; then
+        [ "$(dpkg-deb -f "$1/core.deb" X-Volparossa-Compute)" = excluded ] || {
+            printf '%s\n' 'Browser distribution requires the shared Core built without compute.' >&2
+            exit 65
+        }
+    fi
     core_version=$(dpkg-deb -f "$1/core.deb" Version)
     [ "$(dpkg-deb -f "$1/core.deb" Architecture)" = amd64 ]
     dpkg --validate-version "$core_version"
