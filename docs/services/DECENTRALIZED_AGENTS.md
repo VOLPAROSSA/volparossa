@@ -1998,6 +1998,13 @@ fixed-field public data, not an executable model, arbitrary file archive or trus
 Omitting `--execute` previews either command without filesystem or network work. Neither command
 starts a model, trains on these judgments or activates a policy.
 
+After a successful fetch, repeat the same publisher, name, manifest, requester, source,
+ordered provider and output selections with `--verify-retained --execute` and omit the
+cache arguments. This verifies the recipient's retained signed wrapper and bundled bytes,
+replays the original four transcripts, and compares the decision with the saved result.
+It requires no running agent or workers. The original authority expires at the same time.
+A missing or altered result, mismatched pins or an expired wrapper stops verification.
+
 Portable verification establishes **which keys signed which exact statements**. Provider-signed
 timestamps are not an independently trusted clock, and the provider's report is still its claim
 of execution. This is not proof of honest hardware, independent reasoning, legality or a network
