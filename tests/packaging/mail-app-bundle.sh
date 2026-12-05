@@ -45,15 +45,70 @@ core_version=$(dpkg-deb --field "$bundle/core.deb" Version)
 first_version=$(dpkg-deb --field "$bundle/app.deb" Version)
 
 require_absent() {
-    if dpkg-query -W "$1" >/dev/null 2>&1; then
-        printf 'Unexpected package: %s\n' "$1" >&2
-        exit 1
-    fi
+    package_status=$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null || true)
+    case "$package_status" in
+        ''|not-installed) ;;
+        *) printf 'Unexpected package state: %s (%s)\n' "$1" "$package_status" >&2; exit 1 ;;
+    esac
 }
 
 require_installed() {
     test "$(dpkg-query -W -f='${Status} ${Version}' "$1")" = "install ok installed $2"
 }
+
+worker=/usr/libexec/volparossa-dns-worker
+require_installed_core() {
+    require_installed volparossa "$1"
+    if [ "$2" = split ]; then
+        require_installed volparossa-private-dns-worker "$1"
+    else
+        require_absent volparossa-private-dns-worker
+        test "$(dpkg-query -S "$worker")" = "volparossa: $worker"
+        test -x "$worker"
+    fi
+}
+
+core_layout() {
+    if [ -f "$1/private-dns-worker.deb" ]; then
+        printf '%s\n' split
+    else
+        printf '%s\n' integrated
+        test "$(dpkg-deb -f "$1/core.deb" Provides | tr ',' '\n' | sed 's/^ *//' \
+            | grep -Fx 'volparossa-core-dns (= 1)')" = 'volparossa-core-dns (= 1)'
+    fi
+}
+
+remove_bundle_core() {
+    if [ -f "$1/private-dns-worker.deb" ]; then rm -- "$1/private-dns-worker.deb"; fi
+    rm -- "$1/core.deb"
+}
+
+configure_mail_owner_install() {
+    if ! id mail-owner >/dev/null 2>&1; then useradd -m mail-owner; fi
+    apt-get --yes --no-install-recommends install sudo >/dev/null
+    chmod 0755 "$work"
+    sudo_bundle=${1:-$bundle}
+    printf 'mail-owner ALL=(root) NOPASSWD: %s *\n' "$sudo_bundle/volparossa-app-install" \
+        >/etc/sudoers.d/volparossa-mail-proof
+    chmod 0440 /etc/sudoers.d/volparossa-mail-proof
+}
+
+require_local_identity() {
+    data=/home/mail-owner/.local/share/volparossa-mail
+    set -- "$data"/.volparossa-mail-*/paired-core
+    test "$#" -eq 1
+    for path in "$1/identity.key" "$1/passphrase" "$1/core.json"; do
+        test -s "$path"
+        test "$(stat -Lc '%U:%a' "$path")" = mail-owner:600
+    done
+    printf '%s\n' "$1"
+}
+
+layout=$(core_layout "$bundle")
+mail_owner_install=no
+if [ "$first" = mail ] && dpkg --compare-versions "$first_version" ge 0.1.8-6; then
+    mail_owner_install=yes
+fi
 
 require_disabled_core_services() {
     for unit in volparossa-agent.service volparossa-helper.service volparossa-mpquic.service; do
@@ -68,14 +123,16 @@ if [ "${2:-}" = --upgrade-mail ]; then
     previous=$(extract_candidate mail /previous mail-old)
     old_version=$(dpkg-deb --field "$previous/app.deb" Version)
     existing_core_version=$(dpkg-deb --field "$previous/core.deb" Version)
+    existing_layout=$(core_layout "$previous")
     dpkg --compare-versions "$first_version" gt "$old_version"
+    test "$old_version" = 0.1.8-6
+    test "$existing_core_version" = 0.1.0-3
     apt-get -o Acquire::Retries=3 update
-    printf 'y\n' | "$previous/install" --install
+    configure_mail_owner_install "$previous"
+    printf 'y\n' | runuser -u mail-owner -- "$previous/install" --install
     require_installed volparossa-mail "$old_version"
-    require_installed volparossa "$existing_core_version"
-    require_installed volparossa-private-dns-worker "$existing_core_version"
+    require_installed_core "$existing_core_version" "$existing_layout"
     require_disabled_core_services
-    useradd -m mail-owner
     owner_uid=$(id -u mail-owner)
     install -d -m 0700 -o mail-owner -g mail-owner "/run/user/$owner_uid"
     runuser -u mail-owner -- volparossa-mail --prepare-only
@@ -103,27 +160,40 @@ identity.mkdir()
 PY
     runuser -u mail-owner -- volparossa init --identity "$owner_state/core-test/identity.key" \
         --passphrase-file "$owner_state/core-test/passphrase" >/dev/null
-    sha256sum /usr/bin/volparossa /usr/bin/volparossa-agent "$profile/prefs.js" "$owner_state/enrollment.json" \
-        "$owner_state/config/volparossa/mail/address-book.json" "$owner_state/core-test/identity.key" >"$work/before.sha256"
+    installed_identity=$(require_local_identity)
+    printf '\n# Local operator setting retained during the participant update.\n' >> /etc/volparossa/config.yaml
+    sha256sum /etc/volparossa/config.yaml "$profile/prefs.js" "$owner_state/enrollment.json" \
+        "$owner_state/config/volparossa/mail/address-book.json" "$owner_state/core-test/identity.key" \
+        "$installed_identity/identity.key" "$installed_identity/passphrase" "$installed_identity/core.json" \
+        >"$work/before.sha256"
 
     stage=upgrade-installed-mail
-    rm "$bundle/core.deb" "$bundle/private-dns-worker.deb"
     "$bundle/install" --upgrade >"$work/preview"
     grep '^Inst volparossa-mail ' "$work/preview"
-    test "$(grep -c '^Inst ' "$work/preview")" -eq 1
+    grep '^Inst volparossa ' "$work/preview"
+    test "$(grep -c '^Inst ' "$work/preview")" -eq 2
     require_installed volparossa-mail "$old_version"
-    printf 'y\n' | "$bundle/install" --upgrade --install
+    require_installed_core "$existing_core_version" "$existing_layout"
+    if [ "$mail_owner_install" = yes ]; then
+        configure_mail_owner_install
+        printf 'y\n' | runuser -u mail-owner -- "$bundle/install" --upgrade --install
+        require_local_identity >/dev/null
+    else
+        printf 'y\n' | "$bundle/install" --upgrade --install
+    fi
     require_installed volparossa-mail "$first_version"
-    require_installed volparossa "$existing_core_version"
-    require_installed volparossa-private-dns-worker "$existing_core_version"
+    require_installed_core "$core_version" "$layout"
+    participant_unit=/usr/lib/systemd/user/volparossa-participant@.service
+    test "$(dpkg-query -S "$participant_unit")" = "volparossa: $participant_unit"
+    test "$(cat "$installed_identity/discovery-start-pending")" = 1
     require_disabled_core_services
     runuser -u mail-owner -- volparossa-mail --prepare-only
     test "$profile_inode" = "$(stat -Lc '%d:%i' "$profile")"
     sha256sum --check --strict "$work/before.sha256"
     runuser -u mail-owner -- volparossa-mail --paired contacts list | grep -F '"address": "previous@example.test"'
     "$bundle/install" --upgrade --install
-    printf 'PASS: upgraded Mail %s to %s, preserving the enrolled profile, address book, identity and Core %s.\n' \
-        "$old_version" "$first_version" "$existing_core_version"
+    printf 'PASS: upgraded Mail %s to %s and Core %s to %s while preserving user data and operator settings.\n' \
+        "$old_version" "$first_version" "$existing_core_version" "$core_version"
     exit 0
 fi
 
@@ -161,26 +231,43 @@ stage=apt-preview
 apt-get -o Acquire::Retries=3 update
 "$bundle/volparossa-app-install" --check-core | grep -F '"state":"missing"'
 "$bundle/install" >"$work/preview"
-for package in volparossa volparossa-private-dns-worker "volparossa-$first"; do
+for package in volparossa "volparossa-$first"; do
     grep "^Inst $package " "$work/preview"
     require_absent "$package"
 done
+if [ "$layout" = split ]; then
+    grep '^Inst volparossa-private-dns-worker ' "$work/preview"
+else
+    if grep '^Inst volparossa-private-dns-worker ' "$work/preview"; then exit 1; fi
+fi
+require_absent volparossa-private-dns-worker
 
 stage=install
-printf 'y\n' | "$bundle/install" --install
-require_installed volparossa "$core_version"
-require_installed volparossa-private-dns-worker "$core_version"
+if [ "$mail_owner_install" = yes ]; then
+    configure_mail_owner_install
+    printf 'y\n' | runuser -u mail-owner -- "$bundle/install" --install
+    local_core=$(require_local_identity)
+    sha256sum "$local_core/identity.key" "$local_core/passphrase" "$local_core/core.json" >"$work/owner.sha256"
+else
+    printf 'y\n' | "$bundle/install" --install
+fi
+require_installed_core "$core_version" "$layout"
 require_installed "volparossa-$first" "$first_version"
 require_disabled_core_services
 
 stage=reuse
 sha256sum /usr/bin/volparossa /usr/bin/volparossa-agent >"$work/core.sha256"
-rm "$bundle/core.deb" "$bundle/private-dns-worker.deb"
+remove_bundle_core "$bundle"
 "$bundle/volparossa-app-install" --check-core | grep -F '"state":"compatible"'
-"$bundle/install" --install
+if [ "$mail_owner_install" = yes ]; then
+    runuser -u mail-owner -- "$bundle/install" --install
+    sha256sum --check --strict "$work/owner.sha256"
+    printf '%s\n' 'PASS: the Mail installer prepared the owner profile and private Core identity and retained them on retry.'
+else
+    "$bundle/install" --install
+fi
 sha256sum --check --strict "$work/core.sha256"
-require_installed volparossa "$core_version"
-require_installed volparossa-private-dns-worker "$core_version"
+require_installed_core "$core_version" "$layout"
 require_installed "volparossa-$first" "$first_version"
 printf 'PASS: %s %s installed Core %s, refused a modified manifest and reused the installed Core.\n' \
     "$first" "$first_version" "$core_version"
@@ -190,7 +277,7 @@ if [ -n "$second" ]; then
     next=$(extract_candidate "$second")
     second_version=$(dpkg-deb --field "$next/app.deb" Version)
     sha256sum "/usr/bin/volparossa-$first" >"$work/first-app.sha256"
-    rm "$next/core.deb" "$next/private-dns-worker.deb"
+    remove_bundle_core "$next"
     require_absent "volparossa-$second"
     "$next/install" >"$work/second-preview"
     grep "^Inst volparossa-$second " "$work/second-preview"
@@ -199,14 +286,13 @@ if [ -n "$second" ]; then
     fi
     printf 'y\n' | "$next/install" --install
     require_installed "volparossa-$second" "$second_version"
-    require_installed volparossa "$core_version"
-    require_installed volparossa-private-dns-worker "$core_version"
+    require_installed_core "$core_version" "$layout"
     sha256sum --check --strict "$work/core.sha256" "$work/first-app.sha256"
     require_disabled_core_services
 fi
 
 stage=mail-owner-core-status
-useradd -m mail-owner
+if ! id mail-owner >/dev/null 2>&1; then useradd -m mail-owner; fi
 runuser -u mail-owner -- volparossa-mail --help
 if [ -n "$second" ]; then
     runuser -u mail-owner -- volparossa-cloud --help
@@ -234,7 +320,11 @@ stage=mail-owner-profile
 profile=/home/mail-owner/.local/share/volparossa-mail/profile
 owner_uid=$(id -u mail-owner)
 install -d -m 0700 -o mail-owner -g mail-owner "/run/user/$owner_uid"
-test ! -e "$profile"
+if [ "$mail_owner_install" = yes ]; then
+    test -d "$profile"
+else
+    test ! -e "$profile"
+fi
 test "$(dpkg-query -S /usr/share/applications/org.volparossa.Mail.desktop)" = \
     "volparossa-mail: /usr/share/applications/org.volparossa.Mail.desktop"
 runuser -u mail-owner -- volparossa-mail --prepare-only
@@ -262,8 +352,7 @@ if [ -n "$second" ]; then
     apt-get --yes purge "volparossa-$second"
     require_absent "volparossa-$second"
     require_installed "volparossa-$first" "$first_version"
-    require_installed volparossa "$core_version"
-    require_installed volparossa-private-dns-worker "$core_version"
+    require_installed_core "$core_version" "$layout"
     sha256sum --check --strict "$work/core.sha256" "$work/first-app.sha256"
     printf 'PASS: installed and removed %s %s after %s %s using the same installed Core %s.\n' \
         "$second" "$second_version" "$first" "$first_version" "$core_version"
