@@ -180,6 +180,19 @@ responsibilities in `/etc/volparossa/config.yaml`, run `volparossa config valida
 restart them after changing an existing configuration. Role-isolated development fixtures are
 not a client-only production participation option.
 
+On the standard packaged production configuration, the agent can use the participant contacts
+compiled from `config/participant-bootstrap-peers.txt` when participation is active and
+`network.bootstrap_peers` is empty. The list takes numeric public TCP or QUIC multiaddresses
+with their expected libp2p Peer IDs. A custom bootstrap list takes precedence. The compiled
+contacts are discovery hints. Policy signing and mailbox enrollment have their own trust rules.
+
+The packaged user unit `volparossa-participant@.service` runs the discovery server with the
+desktop owner's existing encrypted identity. With an empty contact list, it still listens on
+TCP and QUIC port 41745 and can accept a later peer. It participates in local discovery without
+starting the system agent or its privileged helper. On separate networks the first connection
+needs a reachable peer endpoint. Mailbox custody and Internet routing have their own consent,
+policy and availability requirements.
+
 ### Match protocol and advertisement requirements
 
 Privacy-v4 is a hard-incompatible migration: set `network.protocol_version: 4`. Signed peer

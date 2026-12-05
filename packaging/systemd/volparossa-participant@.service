@@ -1,0 +1,15 @@
+[Unit]
+Description=VOLPAROSSA participant discovery
+Documentation=file:/usr/share/doc/volparossa/OPERATIONS.md
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/volparossa-agent --discovery-only "%f"
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=10s
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

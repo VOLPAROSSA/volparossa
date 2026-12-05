@@ -21,6 +21,7 @@ pub mod helper;
 pub mod mpquic_runtime;
 mod mptcp_flow_runtime;
 pub mod mptcp_transport;
+mod participant_bootstrap;
 mod paths;
 mod policy;
 mod resource_headroom;
@@ -76,6 +77,7 @@ use state::AgentState;
 use uplink_sharing::UplinkSharingRuntime;
 use wifi_mesh::WifiMeshRuntime;
 
+pub use participant_bootstrap::serve_participant;
 pub use paths::{
     AgentPaths, DEFAULT_CONFIG, DEFAULT_CONTROL_SOCKET, DEFAULT_HELPER_SOCKET,
     DEFAULT_MPQUIC_SOCKET, DEFAULT_STATE_DIRECTORY, IDENTITY_CREDENTIAL_NAME, PathError,
@@ -115,7 +117,7 @@ impl Agent {
         paths.validate()?;
         ensure_private_state_directory(&paths.state_directory)?;
         validate_integrity_file(&paths.config, MAX_CONFIG_BYTES)?;
-        let config = Config::from_path(&paths.config)?;
+        let mut config = Config::from_path(&paths.config)?;
         let passphrase = read_identity_credential(&paths.identity_credential)?;
         let identity = IdentityStore::new(&paths.identity).load(&passphrase)?;
         let content = content::ContentRuntime::new(&identity).map_err(|_| AgentError::Content)?;
@@ -124,6 +126,10 @@ impl Agent {
         let mut effective = config.clone();
         effective.roles = roles;
         effective.validate()?;
+        if paths.config == Path::new(DEFAULT_CONFIG) {
+            participant_bootstrap::apply(&mut config, roles, participant_bootstrap::CONTACTS)
+                .map_err(|_| AgentError::BootstrapContacts)?;
+        }
         let (active_policy, policy_failed) = match load_active_policy(
             &config,
             &paths.policy_trust,
@@ -1859,6 +1865,9 @@ pub enum AgentError {
     /// Configuration file type, mode, or size was unsafe.
     #[error("agent configuration file is unsafe")]
     UnsafeConfig,
+    /// The bootstrap contact list supplied by the release was invalid.
+    #[error("agent release bootstrap contacts are invalid")]
+    BootstrapContacts,
     /// An enabled Exit using private DNS needs the fixed worker and distribution trust anchors.
     #[error(
         "private DNS companion or root anchors unavailable; provision volparossa-private-dns-worker and dns-root-data"
@@ -1922,6 +1931,7 @@ impl AgentError {
             Self::Path(_) => "PATH_INVALID",
             Self::Io(_) => "LOCAL_IO_FAILED",
             Self::Config(_) | Self::UnsafeConfig => "CONFIG_INVALID",
+            Self::BootstrapContacts => "BOOTSTRAP_CONTACTS_INVALID",
             Self::PrivateDnsWorkerUnavailable => "DNS_PRIVATE_WORKER_UNAVAILABLE",
             Self::Roles(_) => "ROLE_STATE_INVALID",
             Self::Credential(_) => "IDENTITY_CREDENTIAL_FAILED",

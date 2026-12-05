@@ -31,11 +31,13 @@ build() {
     printf '%s\n' "Package: $name" "Version: $version" 'Architecture: amd64' \
         'Maintainer: VOLPAROSSA contributors' 'Description: disposable package fixture' \
         "$@" >"$root/DEBIAN/control"
-    if [ "$name:$version" = volparossa:0.1.0-3 ]; then
+    case "$name:$version" in
+    volparossa:0.1.0-3|volparossa:0.1.0-4)
         mkdir -p "$root/usr/libexec"
         printf '#!/bin/sh\nexit 0\n' >"$root/usr/libexec/volparossa-dns-worker"
         chmod 0755 "$root/usr/libexec/volparossa-dns-worker"
-    fi
+        ;;
+    esac
     dpkg-deb --root-owner-group --build "$root" "$work/$name.deb" >/dev/null
 }
 
@@ -210,6 +212,38 @@ test "$(dpkg-query -S "$worker")" = "volparossa: $worker"
 mv "$worker" "$work/embedded-worker"
 "$integrated/volparossa-app-install" --check-core | grep -q '"reason":"matching_dns_worker_unavailable"'
 mv "$work/embedded-worker" "$worker"
+
+stage=required-participant-upgrade
+build volparossa 0.1.0-4 'Provides: volparossa-core-apps (= 1), volparossa-core-dns (= 1), volparossa-core-participant (= 1)'
+build volparossa-fixture-mail 3 'Depends: volparossa, volparossa-core-apps (= 1), volparossa-core-participant (= 1)'
+mkdir "$work/inputs-participant" "$work/participant"
+mv "$work/volparossa.deb" "$work/inputs-participant/core.deb"
+mv "$work/volparossa-fixture-mail.deb" "$work/inputs-participant/app.deb"
+cp /proof/volparossa-app-install "$work/inputs-participant/"
+sh /proof/build-app-bundle.sh --build "$work/inputs-participant" "$work/participant.tar.gz"
+tar -xzf "$work/participant.tar.gz" -C "$work/participant"
+participant=$work/participant/installer
+cp /var/lib/dpkg/status "$work/status-before-participant"
+bootstrap "$participant" --upgrade >"$work/preview"
+grep -q '^Inst volparossa \[0.1.0-3\] (0.1.0-4 ' "$work/preview"
+grep -q '^Inst volparossa-fixture-mail \[2\] (3 ' "$work/preview"
+test "$(grep -c '^Inst ' "$work/preview")" -eq 2
+cmp "$work/status-before-participant" /var/lib/dpkg/status
+printf 'y\n' | bootstrap "$participant" --upgrade --install
+test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = 'install ok installed 0.1.0-4'
+test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-fixture-mail)" = 'install ok installed 3'
+require_absent volparossa-private-dns-worker
+test "$(dpkg-query -S "$worker")" = "volparossa: $worker"
+bootstrap "$participant" --upgrade --install
+
+stage=required-participant-fresh-application
+dpkg --purge volparossa-fixture-mail volparossa >/dev/null
+dpkg -i "$integrated/core.deb" >/dev/null
+confirm_install "$participant"
+test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = 'install ok installed 0.1.0-4'
+test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-fixture-mail)" = 'install ok installed 3'
+printf '%s\n' 'PASS: fresh Mail and upgrades can install the exact newer Core required for participant discovery.'
+
 dpkg --purge volparossa-fixture-mail volparossa >/dev/null
 test ! -e "$worker"
 printf '%s\n' 'PASS: integrated Core installs without a companion, proves worker ownership and refuses an incomplete installation.'

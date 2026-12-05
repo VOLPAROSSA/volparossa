@@ -16659,7 +16659,7 @@ fn mesh_listener_address(config: &Config) -> Result<Option<Multiaddr>, Discovery
         .map_err(|_| DiscoveryRuntimeError::ListenAddress)
 }
 
-fn configure_network(
+pub(crate) fn configure_network(
     service: &mut DiscoveryService,
     config: &Config,
 ) -> Result<(), DiscoveryRuntimeError> {
@@ -16681,6 +16681,9 @@ fn configure_network(
     let mut known = 0_usize;
     for text in &config.network.bootstrap_peers {
         let link = parse_bootstrap(text)?;
+        if link.peer_id() == service.local_peer_id() {
+            continue;
+        }
         service
             .add_known_peer(*link.peer_id(), link.address())
             .map_err(|_| DiscoveryRuntimeError::Bootstrap)?;

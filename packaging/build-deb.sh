@@ -183,6 +183,7 @@ install -d \
     "$package_root/usr/bin" \
     "$package_root/usr/libexec/volparossa" \
     "$package_root/usr/lib/systemd/system" \
+    "$package_root/usr/lib/systemd/user" \
     "$package_root/usr/lib/sysusers.d" \
     "$package_root/usr/lib/tmpfiles.d" \
     "$package_root/usr/share/doc/volparossa" \
@@ -201,6 +202,8 @@ for unit_name in volparossa-helper.service volparossa-mpquic.service volparossa-
     install -m 0644 "$script_directory/systemd/$unit_name" \
         "$package_root/usr/lib/systemd/system/$unit_name"
 done
+install -m 0644 "$script_directory/systemd/volparossa-participant@.service" \
+    "$package_root/usr/lib/systemd/user/volparossa-participant@.service"
 install -m 0644 "$script_directory/systemd/volparossa.sysusers" \
     "$package_root/usr/lib/sysusers.d/volparossa.conf"
 install -m 0644 "$script_directory/systemd/volparossa.tmpfiles" \

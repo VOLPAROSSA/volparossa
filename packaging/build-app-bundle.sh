@@ -47,6 +47,9 @@ validate_inputs() {
     dpkg --validate-version "$core_version"
     core_provides=$(dpkg-deb -f "$1/core.deb" Provides)
     has_relation "$core_provides" 'volparossa-core-apps (= 1)'
+    if has_relation "$app_dependencies" 'volparossa-core-participant (= 1)'; then
+        has_relation "$core_provides" 'volparossa-core-participant (= 1)'
+    fi
     if has_relation "$core_provides" 'volparossa-core-dns (= 1)'; then
         bundle_version=2
         [ ! -e "$1/private-dns-worker.deb" ] && [ ! -L "$1/private-dns-worker.deb" ]
