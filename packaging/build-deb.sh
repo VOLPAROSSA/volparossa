@@ -266,7 +266,14 @@ sed -e "s/@VERSION@/$version/g" \
     -e "s/@INSTALLED_SIZE@/$installed_size/g" \
     "$script_directory/debian/control.binary.in" > "$package_root/DEBIAN/control"
 if [ "$mode" = build-apps ]; then
-    printf '%s\n' 'X-Volparossa-Compute: excluded' >>"$package_root/DEBIAN/control"
+    sed -i '/^Description:/,$d' "$package_root/DEBIAN/control"
+    cat >>"$package_root/DEBIAN/control" <<'CONTROL'
+X-Volparossa-Compute: excluded
+Description: shared network and storage services for VOLPAROSSA applications
+ Provides the local agent, command-line tools and private DNS worker for
+ applications including Mail and Browser. This build excludes model compute.
+ System-wide relay and exit roles are disabled by default.
+CONTROL
 fi
 install -m 0644 "$script_directory/debian/conffiles" "$package_root/DEBIAN/conffiles"
 for maintainer_script in postinst prerm postrm; do
