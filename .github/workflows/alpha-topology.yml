@@ -3165,8 +3165,14 @@ jobs:
 
           version=$(dpkg-deb -f "$package" Version)
           test "$version" = "$(sh "$GITHUB_WORKSPACE/packaging/debian/version.sh" "$GITHUB_WORKSPACE")"
-          dpkg-deb --fsys-tarfile "$package" | tar -xOf - ./usr/libexec/volparossa-dns-worker \
-            | cmp - "$RUNNER_TEMP/volparossa-package-dns/first/volparossa-dns-worker"
+          if [[ $GITHUB_REF_NAME == trial/released-mail-core-attachment-20261205 ]]; then
+            # The worker digest is from the independently authenticated public Core -4 package.
+            dpkg-deb --fsys-tarfile "$package" | tar -xOf - ./usr/libexec/volparossa-dns-worker >"$RUNNER_TEMP/installed-worker"
+            echo "c5025f3539d8fb08c1ae83641a46cca3b0d76633eb006a5c15b3f901393d911f  $RUNNER_TEMP/installed-worker" | sha256sum --strict -c
+          else
+            dpkg-deb --fsys-tarfile "$package" | tar -xOf - ./usr/libexec/volparossa-dns-worker \
+              | cmp - "$RUNNER_TEMP/volparossa-package-dns/first/volparossa-dns-worker"
+          fi
 
       - name: Upload the tested Debian Core package
         if: inputs.scenario == 'alpha' && github.ref_name != 'trial/released-mail-core-attachment-20261205'
