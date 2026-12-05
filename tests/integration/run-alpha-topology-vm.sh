@@ -2787,10 +2787,6 @@ sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install \
 if [ "$scenario" = browser-network ] && [ -n "$browser_source_manifest" ]; then
     sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends xvfb xauth x11-utils libxtst6
 fi
-if [ "$scenario" = browser-network ] && [ -f tests/packaging/browser-installer-pin.json ]; then
-    sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
-        bubblewrap xvfb xauth x11-utils libxtst6 fonts-dejavu-core
-fi
 if [ "$scenario" = agent-cooperative-mail ]; then
     sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
         xvfb x11-utils x11-xkb-utils libxtst6 libdbus-glib-1-2 libnss3 fonts-dejavu-core
@@ -2931,6 +2927,9 @@ elif [ "$scenario" = browser-network ] || [ -n "$studio_evidence_sha256" ]; then
             provision /home/vpci/browser-network-runtime
     elif [ -f tests/packaging/browser-installer-pin.json ] && [ -z "$browser_source_manifest" ]; then
         guest_phase browser-package-installation
+        sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+            bubblewrap xvfb xauth x11-utils libxtst6 fonts-dejavu-core
+        test -x /usr/bin/xvfb-run
         dist=/home/vpci/browser-native-runtime.tar.gz
         test "$(sha256sum "$dist" | cut -d' ' -f1)" = "$browser_native_sha256"
         mkdir /home/vpci/browser-install
