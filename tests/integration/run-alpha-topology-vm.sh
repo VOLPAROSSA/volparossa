@@ -3152,7 +3152,7 @@ if [ "$scenario" = browser-network ] && [ -f /home/vpci/browser-network-runtime/
         target=/home/vpci/target/debug/$name
         if [ "$name" = volparossa-mpquic ]; then target=/home/vpci/volparossa-mpquic; fi
         test "$(dpkg-query -S "$installed")" = "volparossa: $installed"
-        sudo -n install -m 0555 "$installed" "$target"
+        if [ "$name" != volparossa-mpquic ]; then sudo -n install -m 0555 "$installed" "$target"; fi
         cmp "$installed" "$target"
     done
 fi

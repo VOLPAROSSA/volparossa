@@ -63,10 +63,16 @@ def provision(bundle):
     archive_pin, = json.loads((HERE.parent / "packaging/browser-installer-pin.json").read_bytes())
     expected, = [v for v in archive_pin["files"].values() if v.get("output") == "browser.tar.gz"]
     require(digest(bundle) == expected["sha256"])
+    core_pin, = json.loads((HERE.parent / "packaging/browser-shared-core-pin.json").read_bytes())
+    core_archive, = [v for v in core_pin["files"].values() if v.get("output") == "core.deb"]
+    core_paths = [Path("/usr/bin/volparossa"), Path("/usr/bin/volparossa-agent"),
+                  Path("/usr/libexec/volparossa/volparossa-helper"), Path("/usr/libexec/volparossa/volparossa-mpquic")]
     installed = installed_files()
     record = dict(kind="installed-browser-debian", browser_revision=app_pin["revision"],
                   runtime_version=VERSION, runtime_source_stamp=installed["source_stamp"], installed=installed,
-                  installer_sha256=expected["sha256"], javascript_overlay=None)
+                  installer_sha256=expected["sha256"], javascript_overlay=None,
+                  shared_core=dict(source=core_pin["revision"], package_sha256=core_archive["sha256"],
+                                   files={str(path): digest(path) for path in core_paths}))
     (ROOT / "native-bundle.json").write_text(json.dumps(record, sort_keys=True) + "\n")
 
 

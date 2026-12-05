@@ -833,7 +833,13 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B tests/packaging/original-actions-artifacts.py tests/packaging/browser-installer-pin.json "$RUNNER_TEMP/installed-browser"
-          echo "VOLPAROSSA_INSTALLED_BROWSER=$RUNNER_TEMP/installed-browser/browser.tar.gz" >>"$GITHUB_ENV"
+          archive=$RUNNER_TEMP/installed-browser/browser.tar.gz
+          tar -xOzf "$archive" installer/core.deb >"$RUNNER_TEMP/installed-browser/core.deb"
+          dpkg-deb --fsys-tarfile "$RUNNER_TEMP/installed-browser/core.deb" |
+            tar -xO ./usr/libexec/volparossa/volparossa-mpquic >"$RUNNER_TEMP/installed-browser/volparossa-mpquic"
+          chmod 0555 "$RUNNER_TEMP/installed-browser/volparossa-mpquic"
+          echo "VOLPAROSSA_ALPHA_MPQUIC=$RUNNER_TEMP/installed-browser/volparossa-mpquic" >>"$GITHUB_ENV"
+          echo "VOLPAROSSA_INSTALLED_BROWSER=$archive" >>"$GITHUB_ENV"
 
       - name: Run disposable production-helper topology
         id: topology

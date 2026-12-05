@@ -56,6 +56,10 @@ def validate_browser(evidence):
         app, = json.loads((HERE.parent / "packaging/browser-native-app-pin.json").read_bytes())
         bundle, = json.loads((HERE.parent / "packaging/browser-installer-pin.json").read_bytes())
         archive, = [v for v in bundle["files"].values() if v.get("output") == "browser.tar.gz"]
+        core, = json.loads((HERE.parent / "packaging/browser-shared-core-pin.json").read_bytes())
+        core_deb, = [v for v in core["files"].values() if v.get("output") == "core.deb"]
+        require(provision["shared_core"]["source"] == core["revision"]
+                and provision["shared_core"]["package_sha256"] == core_deb["sha256"])
         require(browser["installed_runtime"] == ["VolparossaBrowser", "161.0.1",
                     provision["installed"]["build_id"], "/usr/lib/volparossa-browser"])
         require(provision["version"] == 3 and provision["installer_sha256"] == archive["sha256"]
