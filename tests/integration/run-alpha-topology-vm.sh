@@ -2925,6 +2925,30 @@ elif [ "$scenario" = browser-network ] || [ -n "$studio_evidence_sha256" ]; then
     if [ "$browser_native_sha256" = none ]; then
         sudo -n runuser -u vpci -- python3 -B tests/integration/browser-network-provision.py \
             provision /home/vpci/browser-network-runtime
+    elif [ -f tests/packaging/browser-installer-pin.json ] && [ -z "$browser_source_manifest" ]; then
+        guest_phase browser-package-installation
+        dist=/home/vpci/browser-native-runtime.tar.gz
+        test "$(sha256sum "$dist" | cut -d' ' -f1)" = "$browser_native_sha256"
+        mkdir /home/vpci/browser-install
+        tar -xzf "$dist" -C /home/vpci/browser-install
+        installer=/home/vpci/browser-install/installer
+        test "$(dpkg-deb -f "$installer/app.deb" Package)" = volparossa-browser
+        test "$(dpkg-deb -f "$installer/core.deb" X-Volparossa-Compute)" = excluded
+        printf 'y\n' | sudo -n "$installer/install" --install
+        test "$(dpkg-query -W -f='${Status} ${Version}' volparossa)" = 'install ok installed 0.1.0-5'
+        test "$(dpkg-query -W -f='${Status} ${Version}' volparossa-browser)" = \
+            "install ok installed $(dpkg-deb -f "$installer/app.deb" Version)"
+        expected_files=$(mktemp -d)
+        dpkg-deb --extract "$installer/app.deb" "$expected_files"
+        dpkg-deb --extract "$installer/core.deb" "$expected_files"
+        for file in /usr/lib/volparossa-browser/volparossa-browser /usr/lib/volparossa-browser/libxul.so \
+            /usr/lib/volparossa-browser/application.ini /usr/lib/volparossa-browser/omni.ja \
+            /usr/lib/volparossa-browser/browser/omni.ja /usr/bin/volparossa /usr/bin/volparossa-agent \
+            /usr/libexec/volparossa/volparossa-helper /usr/libexec/volparossa/volparossa-mpquic; do
+            cmp "$expected_files$file" "$file"
+        done
+        rm -r -- "$expected_files"
+        sudo -n runuser -u vpci -- python3 -B tests/integration/browser-installed-runtime.py "$dist"
     else
         set -- provision /home/vpci/browser-native-runtime.tar.gz "$browser_native_sha256"
         if [ -n "$browser_source_manifest" ]; then set -- "$@" --source-manifest-sha256 "$browser_source_manifest"; fi
@@ -3117,6 +3141,20 @@ elif [ "$scenario" = content-custody ] && [ "${mail_update_archive_sha256:-none}
         mail_update_revision=$(python3 -I -B tests/integration/mail-update-runtime.py revision)
         set -- MAIL_UPDATE_CUSTODY=yes MAIL_UPDATE_REVISION="$mail_update_revision"
     fi
+fi
+if [ "$scenario" = browser-network ] && [ -f /home/vpci/browser-network-runtime/scripts/browser-installed-runtime.py ]; then
+    guest_phase bind-installed-core
+    for name in volparossa volparossa-agent volparossa-helper volparossa-mpquic; do
+        case "$name" in
+            volparossa|volparossa-agent) installed=/usr/bin/$name ;;
+            *) installed=/usr/libexec/volparossa/$name ;;
+        esac
+        target=/home/vpci/target/debug/$name
+        if [ "$name" = volparossa-mpquic ]; then target=/home/vpci/volparossa-mpquic; fi
+        test "$(dpkg-query -S "$installed")" = "volparossa: $installed"
+        sudo -n install -m 0555 "$installed" "$target"
+        cmp "$installed" "$target"
+    done
 fi
 set +e
 if [ "$scenario" = agent-cooperative-code ] || [ "$scenario" = agent-cooperative-code-proposal ]; then

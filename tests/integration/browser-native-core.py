@@ -247,7 +247,7 @@ def initial_window_handles(client):
 
 
 def tab_controls(provision):
-    return "tab_chrome_patch_sha256" in provision.get("source_build", {})
+    return provision.get("kind") == "installed-browser-debian" or "tab_chrome_patch_sha256" in provision.get("source_build", {})
 
 
 def inside(args, work, provision):
@@ -286,9 +286,10 @@ def inside(args, work, provision):
                         'user_pref("toolkit.telemetry.enabled", false);\n')
     report = dict(version=1, kind="native-firefox-core-ordinary-tabs", passed=False,
         core_revision=args.core_revision, browser_revision=provision["browser_revision"],
-        runtime_version="157.0.1", runtime_source_stamp=runtime.FIREFOX_REVISION,
+        runtime_version=provision.get("runtime_version", "157.0.1"),
+        runtime_source_stamp=provision.get("runtime_source_stamp", runtime.FIREFOX_REVISION),
         native_bundle_sha256=runtime.digest(ROOT / "native-bundle.json"),
-        original_build_receipt_sha256=runtime.BASE_RECEIPT_SHA,
+        original_build_receipt_sha256=provision.get("installer_sha256", runtime.BASE_RECEIPT_SHA),
         javascript_overlay=provision["javascript_overlay"], profile_ech_grease_disabled=False,
         native_ech_wire_proven=False, full_browser_killswitch=False,
         expected_bytes=args.expected_bytes, expected_sha256=args.expected_sha256,
@@ -303,7 +304,8 @@ def inside(args, work, provision):
     try:
         core.driver_status(work, "browser-start")
         flags = [] if use_ui else ["--headless"]
-        browser = subprocess.Popen([str(args.stage / "firefox"), *flags, "--no-remote", "--new-instance",
+        executable = "/usr/bin/volparossa-browser" if provision["kind"] == "installed-browser-debian" else str(args.stage / "firefox")
+        browser = subprocess.Popen([executable, *flags, "--no-remote", "--new-instance",
             "--profile", str(work / "profile"), "--marionette", "--remote-allow-system-access", "about:blank"],
             env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)
         stderr = StartupStderr(browser.stderr)
@@ -332,6 +334,14 @@ def inside(args, work, provision):
         startup["phase"] = "chrome-context"
         client.command("Marionette:SetContext", {"value": "chrome"})
         client.command("WebDriver:SetTimeouts", {"script": 300000})
+        if provision["kind"] == "installed-browser-debian":
+            actual = client.command("WebDriver:ExecuteScript", {"script":
+                'return [Services.appinfo.name, Services.appinfo.version, Services.appinfo.appBuildID, '
+                'Services.dirsvc.get("GreD", Ci.nsIFile).path];',
+                "args": [], "newSandbox": True, "sandbox": "system"})["value"]
+            require(actual == ["VolparossaBrowser", provision["runtime_version"],
+                               provision["installed"]["build_id"], "/usr/lib/volparossa-browser"])
+            report["installed_runtime"] = actual
         startup["phase"] = "ready"
         core.driver_status(work, "script-start")
         if use_ui:
@@ -350,6 +360,7 @@ def inside(args, work, provision):
             ui["release_tabs"](client, work)
             report["tab_controls"]["explicit_releases"] = 2
             tab_phase = None
+        if use_ui and provision["kind"] != "installed-browser-debian":
             with ui["observe_uncontacted_public_socket"](work) as endpoint:
                 ui["exercise_provider_selector"](client, report, endpoint)
             report["provider_selector"]["public_socket_contacts"] = 0
@@ -412,7 +423,13 @@ def main():
     runtime.require(ROOT == runtime.GUEST_ROOT and args.stage == ROOT / "build/firefox-native"
         and args.expected_bytes == 33554432 and re.fullmatch(r"[0-9a-f]{40}", args.core_revision)
         and re.fullmatch(r"[0-9a-f]{64}", args.expected_sha256))
-    provision = runtime.validate(ROOT)
+    if (ROOT / "scripts/browser-installed-runtime.py").is_file():
+        provision = json.loads((ROOT / "native-bundle.json").read_bytes())
+        installed = runpy.run_path(str(ROOT / "scripts/browser-installed-runtime.py"))
+        runtime.require(provision["kind"] == "installed-browser-debian" and
+                        provision["installed"] == installed["installed_files"]())
+    else:
+        provision = runtime.validate(ROOT)
     work = build_path(args.output)
     if args.inside:
         core.private_directory(work)

@@ -826,6 +826,15 @@ jobs:
           UBUNTU_ARCHIVE_CONFIG: ${{ steps.ubuntu_archive.outputs.config }}
         run: bash tests/integration/transaction-abci-bank-build.sh
 
+      - name: Verify the installed Browser distribution for the KVM guest
+        if: inputs.scenario == 'browser-network' && github.ref_name == 'trial/installed-browser-network-20261205'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -B tests/packaging/original-actions-artifacts.py tests/packaging/browser-installer-pin.json "$RUNNER_TEMP/installed-browser"
+          echo "VOLPAROSSA_INSTALLED_BROWSER=$RUNNER_TEMP/installed-browser/browser.tar.gz" >>"$GITHUB_ENV"
+
       - name: Run disposable production-helper topology
         id: topology
         env:
@@ -880,6 +889,9 @@ jobs:
             native_args=(--mpquic "$VOLPAROSSA_ALPHA_MPQUIC")
           fi
           browser_args=()
+          if [[ -n ${VOLPAROSSA_INSTALLED_BROWSER:-} ]]; then
+            browser_args=(--browser-native-bundle "$VOLPAROSSA_INSTALLED_BROWSER")
+          fi
           if test "$VOLPAROSSA_NATIVE_BROWSER_SOURCE" = true; then
             test -f "$VOLPAROSSA_BROWSER_NATIVE_BUNDLE"
             test "$(sha256sum "$VOLPAROSSA_BROWSER_NATIVE_BUNDLE" | cut -d' ' -f1)" = \

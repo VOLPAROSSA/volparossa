@@ -16,6 +16,19 @@ def require(condition):
 
 
 def provision_summary(root):
+    if (root / "scripts/browser-installed-runtime.py").is_file():
+        installed = runpy.run_path(str(HERE / "browser-installed-runtime.py"))
+        value = json.loads((root / "native-bundle.json").read_bytes())
+        require(value["kind"] == "installed-browser-debian" and value["installed"] == installed["installed_files"]())
+        for bundled, source in [("browser_native_core.py", "browser-native-core.py"),
+                                ("browser-native-ui.py", "browser-native-ui.py"),
+                                ("browser-installed-runtime.py", "browser-installed-runtime.py")]:
+            require(NATIVE["digest"](root / "scripts" / bundled) == NATIVE["digest"](HERE / source))
+        return value | dict(version=3, local_disposable_only=True,
+            native_bundle_sha256=NATIVE["digest"](root / "native-bundle.json"),
+            native_driver_sha256=NATIVE["digest"](HERE / "browser-native-core.py"),
+            tab_controls_driver_sha256=NATIVE["digest"](HERE / "browser-native-ui.py"),
+            original_build_receipt_sha256=value["installer_sha256"])
     value = NATIVE["validate"](root)
     pins = NATIVE["checked_pins"](value["browser_revision"])
     require(value["browser_pins"] == pins and value["browser_revision"] == pins["revision"])
@@ -38,17 +51,31 @@ def provision_summary(root):
 
 def validate_browser(evidence):
     browser, provision = evidence["browser"], evidence["provision"]
-    pins = NATIVE["checked_pins"](provision["browser_revision"])
-    require(provision["browser_revision"] == pins["revision"]
-        and provision["native_driver_sha256"] == NATIVE["digest"](HERE / "browser-native-core.py")
+    installed = provision["kind"] == "installed-browser-debian"
+    if installed:
+        app, = json.loads((HERE.parent / "packaging/browser-native-app-pin.json").read_bytes())
+        bundle, = json.loads((HERE.parent / "packaging/browser-installer-pin.json").read_bytes())
+        archive, = [v for v in bundle["files"].values() if v.get("output") == "browser.tar.gz"]
+        require(browser["installed_runtime"] == ["VolparossaBrowser", "161.0.1",
+                    provision["installed"]["build_id"], "/usr/lib/volparossa-browser"])
+        require(provision["version"] == 3 and provision["installer_sha256"] == archive["sha256"]
+                and provision["browser_revision"] == app["revision"] and provision["runtime_version"] == "161.0.1"
+                and provision["javascript_overlay"] is None and provision["installed"]["source_stamp"] == provision["runtime_source_stamp"]
+                and re.fullmatch(r"[a-f0-9]{40}", provision["runtime_source_stamp"])
+                and re.fullmatch(r"[0-9]{14}", provision["installed"]["build_id"]))
+    else:
+        pins = NATIVE["checked_pins"](provision["browser_revision"])
+        require(provision["browser_revision"] == pins["revision"])
+    require(provision["native_driver_sha256"] == NATIVE["digest"](HERE / "browser-native-core.py")
         and provision["local_disposable_only"] is True
         and re.fullmatch(r"[0-9a-f]{64}", provision["native_bundle_sha256"]))
     source = NATIVE["source_checks"]()
-    if provision["browser_revision"] == source["TAB_BROWSER"]:
+    if installed or provision["browser_revision"] == source["TAB_BROWSER"]:
         require(provision["tab_controls_driver_sha256"] == NATIVE["digest"](HERE / "browser-native-ui.py"))
         require(browser["tab_controls"] == dict(physical_tab_menu=True, native_file_picker=True,
             verified_authority_confirmations=3, cancelled_without_binding=True,
             owner_approved_tabs=2, explicit_releases=2))
+    if provision["browser_revision"] == source["TAB_BROWSER"]:
         provider = browser["provider_selector"]
         require(set(provider) == {"physical_provider_changes", "native_ask_prefill",
             "public_rights_and_consent_clear", "public_license_empty", "public_submit_disabled", "sidebar_closed",
@@ -62,7 +89,7 @@ def validate_browser(evidence):
         require(record["browser_revision"] == provision["browser_revision"]
                 and provision["version"] == 2 and provision["javascript_overlay"] is None
                 and provision["original_build_receipt_sha256"] == record["receipt_sha256"])
-    else:
+    elif not installed:
         require(provision["browser_revision"] == source["BROWSER"]
                 and provision["version"] == 1 and provision["kind"] == "local-reviewed-native-firefox"
                 and provision["original_build_receipt_sha256"] == NATIVE["BASE_RECEIPT_SHA"])
@@ -73,8 +100,8 @@ def validate_browser(evidence):
             and overlay["native_rebuild"] is False and overlay["compatibility_rewrite"] is False
             and overlay["original_build_modified"] is False)
     require(browser["version"] == 1 and browser["passed"] is True
-        and browser["runtime_version"] == "157.0.1"
-        and browser["runtime_source_stamp"] == NATIVE["FIREFOX_REVISION"]
+        and browser["runtime_version"] == (provision["runtime_version"] if installed else "157.0.1")
+        and browser["runtime_source_stamp"] == (provision["runtime_source_stamp"] if installed else NATIVE["FIREFOX_REVISION"])
         and all(browser[name] == provision[name] for name in ("browser_revision", "native_bundle_sha256",
             "original_build_receipt_sha256", "javascript_overlay"))
         and browser["profile_ech_grease_disabled"] is False and browser["native_ech_wire_proven"] is False
