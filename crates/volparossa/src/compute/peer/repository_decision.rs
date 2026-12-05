@@ -1,5 +1,7 @@
 //! Offline verification of externally authorized public source-ref decisions.
 
+pub(super) mod build;
+
 use super::{Args, Deserialize, PathBuf, Result, VerifyingKey, ensure, now, parse_key, rpc, sha};
 use crate::compute::read_file;
 use serde_json::{Value, json};

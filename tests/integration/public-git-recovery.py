@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Restore a disposable, owner-enrolled public Git history from independent custody peers."""
 import hashlib
+import shutil
 import json
 import os
 from pathlib import Path
@@ -108,7 +109,7 @@ def decision_input(root, name, value):
 
 def enroll_approvers(cli, root, proposer):
     signers = []
-    for index in range(3):
+    for index in range(5):
         identity = root / ('signer-' + str(index))
         identity.mkdir(mode=0o700)
         secret = identity / 'passphrase'
@@ -123,11 +124,18 @@ def enroll_approvers(cli, root, proposer):
     at = int(time.time())
     enrollment = decision_input(root, 'enrollment', dict(version=1, purpose=DECISION_PURPOSE, repository_id=REPOSITORY, ref_name=REF,
         epoch=1, predecessor=COMMITS[0], proposer=proposer, approvers=keys, threshold=2, expires=at+1200))
-    return signers, enrollment, digest(enrollment)
+    enrolled = digest(enrollment)
+    policy = decision_input(root, 'build-policy', dict(version=1, purpose='verify_public_git_build_v1',
+        enrollment_sha256=enrolled, builder=signers[3][2], publisher=signers[4][2],
+        recipe='public-readme-gzip-v1', checks=['git-direct-parent-v1','rebuild-matches-v1'],
+        enrolled_at=at, expires=at+1200))
+    # The fixture exercises no publisher operation and retains only its enrolled public key.
+    shutil.rmtree(signers[4][0])
+    return signers[:4], enrollment, enrolled, policy, digest(policy)
 
 
 def ref_decision(cli, root, bundle, authority, fetched):
-    signers, enrollment, enrolled_digest = authority
+    signers, enrollment, enrolled_digest, _, _ = authority
     keys = [key for _, _, key in signers[:2]]
     at = int(time.time())
     kind = 'application/vnd.volparossa.repository-ref-decision.v1+json'
@@ -144,7 +152,7 @@ def ref_decision(cli, root, bundle, authority, fetched):
         epoch=1, enrollment_sha256=enrolled_digest, predecessor=current(), successor=COMMITS[1],
         bundle_sha256=digest(bundle), evidence_sha256=digest(evidence), issued_at=at, expires=at+900))
     manifests = []
-    for directory, unlock, key in signers:
+    for directory, unlock, key in signers[:3]:
         manifest = directory / 'approval.pb'
         decision_cli(cli, ['content', 'publish', '--input', decision, '--expected-input-sha256', digest(decision),
                 '--expected-publisher-key', key, '--cache', directory / 'chunks', '--manifest', manifest,
@@ -169,10 +177,88 @@ def ref_decision(cli, root, bundle, authority, fetched):
     for predecessor, approvals, error in refusals.values():
         verify(predecessor, approvals, error)
     require(current() == COMMITS[0], 'read-only verification changed the repository ref')
-    return dict(result=receipt, current_ref_after=current(), independent_operator_ownership_proven=False,
+    build = build_decision(cli, root, repo, bundle, authority, json.loads(decision.read_text()))
+    require(current() == COMMITS[0], 'build verifier changed the fixture ref')
+    return dict(result=receipt, build=build, current_ref_after=current(), independent_operator_ownership_proven=False,
                 refusals={label: case[2] for label, case in refusals.items()},
                 enrollment=enrollment.read_text(), decision=decision.read_text(), evidence=evidence.read_text(),
                 endorsements=[manifest.read_bytes().hex() for manifest in manifests[:2]])
+
+
+def build_decision(cli, root, repo, bundle, authority, ref_decision_fields):
+    signers, enrollment, enrolled_digest, policy, policy_digest = authority
+    governance = json.loads(policy.read_text())
+    started = int(time.time())
+    def file(name, data):
+        path = root / name
+        path.write_bytes(data)
+        return path
+
+    def sign(signer, subject, label, name, kind):
+        directory, unlock, key = signer
+        manifest = directory / (label + '.pb')
+        decision_cli(cli, ['content', 'publish', '--input', subject, '--expected-input-sha256', digest(subject),
+            '--expected-publisher-key', key, '--cache', directory / (label + '-cache'), '--manifest', manifest,
+            '--name', name, '--content-type', kind, '--revision', '1', '--lifetime-seconds', '240', *unlock])
+        return manifest
+
+    def compress(raw):
+        return subprocess.run(['/usr/bin/gzip','-9','-n','-c'], input=raw,
+                              stdout=subprocess.PIPE, timeout=10, check=True).stdout
+
+    parent = file('direct-parent.txt', git(repo, 'rev-list', '--parents', '-1', COMMITS[1]))
+    require(parent.read_text().split() == COMMITS[::-1], 'wrong fixture parent')
+    artifact = file('readme.gz', compress(git(repo, 'show', COMMITS[1]+':README')))
+    rebuilt = file('rebuilt.gz', compress(git(repo, 'cat-file', 'blob', COMMITS[1]+':README')))
+    other = file('other.gz', compress(git(repo, 'cat-file', 'blob', COMMITS[0]+':README')))
+    proof = {}
+    for label, compared in [('accepted', rebuilt), ('failed-check', other)]:
+        check = subprocess.run(['/usr/bin/cmp', '-s', artifact, compared], timeout=10)
+        require(check.returncode == (0 if label == 'accepted' else 1), 'unexpected rebuild comparison')
+        output = decision_input(root, label+'-check', dict(artifact=digest(artifact), rebuilt=digest(compared),
+                                                           exit_status=check.returncode))
+        report = decision_input(root, label+'-report', dict(version=1, purpose=governance['purpose'],
+            build_policy_sha256=policy_digest, repository_id=REPOSITORY, ref_name=REF, predecessor=COMMITS[0],
+            successor=COMMITS[1], bundle_sha256=digest(bundle), recipe=governance['recipe'],
+            artifact_sha256=digest(artifact), started_at=started, finished_at=int(time.time()),
+            checks=[dict(id=governance['checks'][0], exit_status=0, output_sha256=digest(parent)),
+                    dict(id=governance['checks'][1], exit_status=check.returncode, output_sha256=digest(output))]))
+        witness = sign(signers[3], report, label+'-build', 'repository-build-attestation',
+                       'application/vnd.volparossa.repository-build.v1+json')
+        decision = decision_input(root, label+'-decision', dict(ref_decision_fields,
+            evidence_sha256=digest(witness), issued_at=int(time.time())))
+        approvals = [sign(member, decision, label+'-ref', 'repository-ref-decision',
+                     'application/vnd.volparossa.repository-ref-decision.v1+json') for member in signers[:2]]
+        command = ['compute','peer','verify-repository-build','--enrollment',enrollment,'--enrollment-sha256',
+            enrolled_digest,'--decision', decision,'--bundle',bundle,'--evidence',witness,'--current-commit',
+            COMMITS[0],'--candidate-commit',COMMITS[1],'--build-report',report,
+            '--check-output',parent,'--check-output',output,*[a for m in approvals for a in ('--endorsement',m)]]
+        def verify(selected_artifact, policy_path, expected_digest, error=None):
+            return decision_cli(cli, [*command, '--build-policy', policy_path,'--build-policy-sha256',expected_digest,
+                                      '--artifact',selected_artifact], error)
+        if label == 'accepted':
+            result = json.loads(verify(artifact, policy, policy_digest))
+            require(result['verified'] and result['artifact_sha256']==digest(artifact)
+                    and result['builder']==governance['builder'] and result['enrolled_publisher']==governance['publisher']
+                    and result['ref_updated'] is False, 'incorrect build verifier result')
+            proof['result'] = result
+            verify(other, policy, policy_digest, 'repository_build_artifact')
+            saved = output.read_bytes()
+            output.write_bytes(b'changed test output')
+            verify(artifact, policy, policy_digest, 'repository_build_check')
+            output.write_bytes(saved)
+            overlap = decision_input(root,'overlap-policy',dict(governance,builder=signers[0][2]))
+            verify(artifact, overlap, digest(overlap), 'repository_build_authority_overlap')
+            verify(artifact, overlap, policy_digest, 'repository_build_policy_digest')
+        else:
+            verify(artifact, policy, policy_digest, 'repository_build_check')
+        proof[label] = dict(report=report.read_text(), builder_manifest=witness.read_bytes().hex(),
+            decision=decision.read_text(), endorsements=[p.read_bytes().hex() for p in approvals],
+            check_outputs=[parent.read_text(),output.read_text()])
+    proof.update(build_policy=policy.read_text(), artifact=artifact.read_bytes().hex(),
+        refusals=['repository_build_artifact','repository_build_authority_overlap','repository_build_policy_digest',
+                  'repository_build_check'], independently_operated_keys_proven=False)
+    return proof
 
 
 def trial(cli, control, parent, cache, holder_key, holder_peer, verify_ref=False):
