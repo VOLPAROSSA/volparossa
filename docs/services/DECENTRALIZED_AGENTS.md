@@ -867,6 +867,16 @@ different trusted adapter publisher keys. Each original bundle and its dataset a
 through the existing protected/cache path and verified independently; cache absence does not
 select a different source. Three keys do not prove three independent or honest parties.
 
+Use aggregate plan version 2 to require the pinned validation dataset to be signed by
+a key distinct from the training-data publisher and every adapter contributor. The same
+check applies when resuming an enrolled combination or reopening an approved result.
+Version 1 retains its original manifest-separation requirement. An owner that requires
+version-two evidence before publishing can pass `--require-validation-publisher KEY` to
+`compute publish-aggregate`; it checks the original signatures, cohort, comparison and
+validator identity before signing. Publication retries retain the original expectation.
+Different keys establish distinct signing roles. The aggregator still measures both models
+locally, and the source publisher's independence from other people or organizations is unknown.
+
 The fixed 135M worker combines **effective LoRA weight deltas**, not the A/B factors directly:
 per module it takes the coordinate-wise median of three `2 × B × A` deltas in FP64, projects
 the result to rank four with SVD, and saves finite FP32 factors. It records original input
